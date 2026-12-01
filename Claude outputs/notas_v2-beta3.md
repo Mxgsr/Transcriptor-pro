@@ -11,7 +11,7 @@ Tercera versión de prueba de la V2. Es una versión de arreglos: hace el progra
 - **Un enlace que es una lista de videos** baja solo el primero (antes bajaba la lista entera y después fallaba).
 - **Audio en silencio:** el programa avisa «No se detectó voz en el audio» en vez de decir «Listo» y preguntar por los nombres de 0 hablantes.
 - **Los audios descargados de un enlace** se guardan en una carpeta fija (`Transcriptor`, dentro de tus descargas) si no elegiste otra en Configuración. Antes quedaban en la carpeta desde donde abrías el programa.
-- También: los números repetidos de verdad («7 7 7 7 2») ya no se borran como si fueran un error de la transcripción; un texto sin puntuación ya no queda en un solo párrafo gigante; una descarga de modelo cortada a medias ya no aparece como «descargado»; y varios arreglos para Windows (guardar la salida en un archivo, archivo de configuración editado con el Bloc de notas).
+- También: los números repetidos de verdad («7 7 7 7 2») ya no se borran como si fueran un error de la transcripción; un texto sin puntuación ya no queda en un solo párrafo gigante; una descarga de modelo cortada a medias ya no aparece como «descargado»; y ya no falla al guardar en un archivo lo que el programa muestra en pantalla, ni al leer un archivo de configuración editado a mano.
 
 Desde la línea de comandos (`transcriptor transcribir ... --sin-preguntas`) todo funciona igual que antes.
 
