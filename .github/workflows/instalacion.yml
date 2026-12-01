@@ -116,7 +116,9 @@ jobs:
           import torch
           import pyannote.audio  # noqa: F401  (lo que carga identificar hablantes)
           from pathlib import Path
+          from src.ffmpeg_local import asegurar_ffmpeg
           from src.transcriber import motor, transcribir_audio
+          asegurar_ffmpeg()  # lo hace el comando al arrancar; aquí se llama al motor directamente
           recibidos = []  # lo que el motor va entregando para guardar el avance (src/avance.py)
           segmentos = transcribir_audio(Path("prueba.wav"), "tiny", language="en", mostrar_progreso=False,
                                         al_transcribir=recibidos.extend)
