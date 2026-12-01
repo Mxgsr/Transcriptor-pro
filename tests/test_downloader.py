@@ -119,6 +119,36 @@ def test_descargar_sin_mp3_resultante(carpeta_descargas, monkeypatch):
         downloader.descargar_audio("https://youtube.com/watch?v=abc")
 
 
+def test_un_enlace_que_es_una_lista_baja_solo_el_primer_video(carpeta_descargas, monkeypatch):
+    youtube_dl = simular_yt_dlp(monkeypatch, carpeta_descargas)
+    carpeta_descargas.mkdir(parents=True)
+    mp3 = carpeta_descargas / "Primero.mp3"
+    mp3.write_bytes(b"audio")
+    ydl = MagicMock()
+    ydl.__enter__.return_value = ydl
+    # Así responde yt-dlp a una lista: los videos vienen dentro de entries (None si alguno falló)
+    ydl.extract_info.return_value = {"_type": "playlist", "title": "Mi lista",
+                                     "entries": [None, {"requested_downloads": [{"filepath": str(mp3)}]}]}
+    youtube_dl.side_effect = None
+    youtube_dl.return_value = ydl
+
+    assert downloader.descargar_audio("https://youtube.com/playlist?list=PL123") == mp3
+    assert youtube_dl.call_args.args[0]["playlist_items"] == "1"
+    assert youtube_dl.call_args.args[0]["noplaylist"] is True
+
+
+def test_una_lista_vacia_no_encuentra_el_mp3(carpeta_descargas, monkeypatch):
+    youtube_dl = simular_yt_dlp(monkeypatch, carpeta_descargas)
+    ydl = MagicMock()
+    ydl.__enter__.return_value = ydl
+    ydl.extract_info.return_value = {"_type": "playlist", "entries": [None]}
+    youtube_dl.side_effect = None
+    youtube_dl.return_value = ydl
+
+    with pytest.raises(FileNotFoundError):
+        downloader.descargar_audio("https://youtube.com/playlist?list=PL123")
+
+
 def test_descargar_en_la_carpeta_indicada(carpeta_descargas, monkeypatch, tmp_path):
     otra = tmp_path / "mis descargas"
     youtube_dl = simular_yt_dlp(monkeypatch, otra)

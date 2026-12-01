@@ -118,9 +118,25 @@ def estado(claves: Optional[list] = None) -> list:
             logger.debug(f"Error ignorado ({type(e).__name__}): {e}")
             continue
         info = cache.get(repo)
+        if info is not None and _a_medias(info):
+            info = None  # una descarga cortada no cuenta como modelo descargado
         lista.append(EstadoModelo(clave, _nombre_visible(clave), repo, info is not None,
                                   int(info.size_on_disk) if info is not None else None))
     return lista
+
+
+def _a_medias(info) -> bool:
+    """
+    True si la descarga de ese modelo se cortó (se cerró la ventana, se fue internet): huggingface_hub deja
+    entonces archivos «.incomplete» en su carpeta. Antes eso contaba como «descargado» y el menú no ofrecía
+    terminar la descarga. Si no se puede mirar, se asume que está completo (como antes).
+    """
+    try:
+        ruta = getattr(info, "repo_path", None)
+        return bool(ruta) and any((Path(ruta) / "blobs").glob("*.incomplete"))
+    except Exception as e:
+        logger.debug(f"Error ignorado ({type(e).__name__}): {e}")
+        return False
 
 
 def descargado(clave: str) -> bool:

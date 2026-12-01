@@ -154,6 +154,22 @@ def test_estado_marca_descargados_con_su_peso_real(hub, motor_mlx):
     assert modelos.descargado("small") and not modelos.descargado("tiny")
 
 
+def test_una_descarga_cortada_no_cuenta_como_descargado(hub, motor_mlx, tmp_path):
+    """huggingface_hub deja archivos .incomplete cuando la descarga se corta a medias."""
+    cortado = _repo("mlx-community/whisper-small-mlx", 100)
+    cortado.repo_path = tmp_path / "small"
+    (cortado.repo_path / "blobs").mkdir(parents=True)
+    (cortado.repo_path / "blobs" / "abc123.incomplete").write_bytes(b"x")
+    completo = _repo("mlx-community/whisper-tiny-mlx", 50)
+    completo.repo_path = tmp_path / "tiny"
+    (completo.repo_path / "blobs").mkdir(parents=True)
+    (completo.repo_path / "blobs" / "abc123").write_bytes(b"x")
+    hub.repos = [cortado, completo]
+
+    assert not modelos.descargado("small")
+    assert modelos.descargado("tiny")
+
+
 def test_estado_ignora_repos_que_no_son_modelos(hub, motor_mlx):
     r = _repo("mlx-community/whisper-small-mlx", 5)
     r.repo_type = "dataset"

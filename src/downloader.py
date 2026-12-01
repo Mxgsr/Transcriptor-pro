@@ -48,6 +48,9 @@ def descargar_audio(url: str, silencioso: bool = False, progreso=None, carpeta: 
         "quiet": silencioso,
         # Un enlace watch?v=X&list=... baja solo el video, no la lista entera
         "noplaylist": True,
+        # Y un enlace que es solo una lista (playlist?list=...) baja únicamente su primer video:
+        # antes se descargaba la lista completa y después no se encontraba qué transcribir
+        "playlist_items": "1",
         # yt-dlp llama a ffmpeg por nombre: con la ruta completa no depende de qué haya en la carpeta actual
         **({"ffmpeg_location": ruta_ffmpeg()} if os.path.isabs(ruta_ffmpeg()) else {}),
         "no_warnings": silencioso,
@@ -63,6 +66,9 @@ def descargar_audio(url: str, silencioso: bool = False, progreso=None, carpeta: 
         raise RuntimeError(f"Error crítico en yt-dlp descargando el audio: {e}") from e
 
     # 4. yt-dlp nos dice la ruta final (ya convertida a mp3), sin tener que adivinarla
+    info = info or {}
+    if info.get("entries"):  # era una lista: el video descargado viene dentro de entries
+        info = next((entrada for entrada in info["entries"] if entrada), {})
     descargas = info.get("requested_downloads") or [{}]
     ruta = descargas[0].get("filepath")
     if not ruta or not Path(ruta).exists():
