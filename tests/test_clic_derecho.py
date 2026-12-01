@@ -489,7 +489,7 @@ def test_el_candado_se_suelta_antes_de_las_preguntas_y_se_toma_por_archivo(audio
 
 
 def test_ejecutar_transcripcion_llama_al_terminar_trabajo_antes_de_preguntar(monkeypatch, tmp_path):
-    from src import menu, procesador
+    from src import procesador
     orden = []
     monkeypatch.setattr(cli, "_es_interactivo", lambda: True)
     monkeypatch.setattr(procesador, "procesar_entrada", lambda *a, **k: orden.append("trabajo") or procesador.Resultado(

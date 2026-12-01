@@ -305,9 +305,12 @@ def agrupar_segmentos_en_parrafos(segments: list, pause_threshold: float = 2.0, 
 
         corte_por_pausa = gap >= pause_threshold and largo_actual >= min_chars_for_pause_break
         corte_por_largo = largo_actual >= max_chars and termina_en_punto
+        # Cuando Whisper no pone puntuación (pasa con algunos audios e idiomas) nunca «termina en punto»
+        # y toda la reunión quedaba en un solo párrafo de miles de caracteres: al triple del largo se corta igual
+        corte_forzado = largo_actual >= max_chars * 3
         corte_por_hablante = seg.get("speaker") != current_speaker
 
-        if corte_por_pausa or corte_por_largo or corte_por_hablante:
+        if corte_por_pausa or corte_por_largo or corte_forzado or corte_por_hablante:
             parrafos.append(_nuevo_parrafo(current_start, current_end, texto_actual, current_speaker, current_dudosas))
             current_speaker = seg.get("speaker")
             current_dudosas = _dudosa_de(seg)

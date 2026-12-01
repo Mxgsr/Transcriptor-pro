@@ -44,6 +44,10 @@ def quitar_repeticiones(texto: str) -> str:
     while i < len(palabras):
         mejor_largo, mejor_veces = 1, 1
         for largo in range(1, min(MAX_PALABRAS_FRASE, (len(palabras) - i) // 2) + 1):
+            # Cifras repetidas son datos reales (un teléfono «7 7 7 7 2», un código «0 0 0 0»), no un bucle:
+            # quitarlas cambiaría el número sin que nadie lo note
+            if all(clave.isdigit() for clave in claves[i:i + largo]):
+                continue
             veces = _veces_seguidas(claves, i, largo)
             if veces >= _minimo(largo) and largo * veces > mejor_largo * mejor_veces:
                 mejor_largo, mejor_veces = largo, veces

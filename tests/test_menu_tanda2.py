@@ -2,7 +2,6 @@
 # Pruebas de lo que el menú conectó de los módulos nuevos: leer con el audio, buscar y paginar en
 # «Mis transcripciones», revisar frases dudosas, clave de Hugging Face, modelos, «Preparar la app»,
 # clic derecho y actualizaciones. Los módulos (vista, buscar, modelos, actualizar...) están simulados.
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 

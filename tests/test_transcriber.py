@@ -290,6 +290,23 @@ def test_transcribir_propaga_error_del_motor(tmp_path, mlx_transcribe):
         transcribir_audio(audio, model_name="tiny")
 
 
+def test_sin_puntuacion_los_parrafos_igual_se_cortan():
+    """Si Whisper no pone puntos, antes toda la reunión quedaba en un solo párrafo enorme."""
+    segmentos = [seg(i, i + 1, "palabras sin ningún signo de puntuación al final") for i in range(200)]
+    parrafos = agrupar_segmentos_en_parrafos(segmentos)
+    assert len(parrafos) > 3
+    assert max(len(p["text"]) for p in parrafos) < 600 * 3 + 100
+    # No se pierde ni una palabra
+    assert " ".join(p["text"] for p in parrafos) == " ".join(s["text"] for s in segmentos)
+
+
+def test_con_puntuacion_el_corte_sigue_siendo_en_un_punto():
+    segmentos = [seg(i, i + 1, "Una frase completa que termina bien.") for i in range(60)]
+    parrafos = agrupar_segmentos_en_parrafos(segmentos)
+    assert all(p["text"].endswith(".") for p in parrafos)
+    assert max(len(p["text"]) for p in parrafos) < 700
+
+
 # --- faster-whisper (Windows, Linux y Macs con Intel) ---
 
 class _FasterWhisperFalso:

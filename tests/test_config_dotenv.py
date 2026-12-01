@@ -80,3 +80,60 @@ def test_sin_env_del_proyecto_solo_lee_transcriptor_home(tmp_path):
     variables = _correr(config, tmp_path)
     assert variables["VARIABLE_CASA"] == "si"
     assert variables["VARIABLE_ARRIBA"] is None
+
+
+# --- .env con marca invisible (BOM) y valores vacíos ---------------------------------
+
+_SCRIPT_CONSTANTES = """
+import json, os, runpy, sys
+modulo = runpy.run_path(sys.argv[1])
+print(json.dumps({n: modulo.get(n) for n in ("HF_TOKEN", "DOWNLOAD_DIR", "DEFAULT_MODEL", "DESCARGAS_DE_FABRICA",
+                                              "TRANSCRIPTION_DEVICE", "DIARIZATION_MODEL", "DIARIZATION_DEVICE")}))
+"""
+
+
+def _constantes(config: Path, tmp_path: Path, extra: dict = None) -> dict:
+    casa = tmp_path / "casa"
+    casa.mkdir(exist_ok=True)
+    quitar = ("HF_TOKEN", "DOWNLOAD_DIR", "DEFAULT_MODEL", "TRANSCRIPTION_DEVICE", "DIARIZATION_MODEL",
+              "DIARIZATION_DEVICE")
+    entorno = {k: v for k, v in os.environ.items() if k not in quitar}
+    entorno["TRANSCRIPTOR_HOME"] = str(casa)
+    entorno.update(extra or {})
+    resultado = subprocess.run([sys.executable, "-c", _SCRIPT_CONSTANTES, str(config)],
+                               cwd=config.parent, env=entorno, capture_output=True, text=True, timeout=60)
+    assert resultado.returncode == 0, resultado.stderr
+    return json.loads(resultado.stdout.strip().splitlines()[-1])
+
+
+def test_un_env_guardado_con_bom_se_lee_igual(tmp_path):
+    """El Bloc de notas puede guardar el .env con BOM: la primera línea no debe perderse."""
+    config = _montar(tmp_path)
+    casa = tmp_path / "casa"
+    casa.mkdir()
+    (casa / ".env").write_bytes("\ufeffHF_TOKEN=hf_de_prueba\nDEFAULT_MODEL=small\n".encode("utf-8"))
+    constantes = _constantes(config, tmp_path)
+    assert constantes["HF_TOKEN"] == "hf_de_prueba"
+    assert constantes["DEFAULT_MODEL"] == "small"
+
+
+def test_el_env_del_proyecto_con_bom_tambien(tmp_path):
+    config = _montar(tmp_path, "\ufeffHF_TOKEN=hf_del_proyecto\n")
+    assert _constantes(config, tmp_path)["HF_TOKEN"] == "hf_del_proyecto"
+
+
+def test_valores_vacios_en_el_env_usan_el_de_fabrica_en_vez_de_impedir_el_arranque(tmp_path):
+    config = _montar(tmp_path, "DOWNLOAD_DIR=\nDEFAULT_MODEL=\nTRANSCRIPTION_DEVICE=\nDIARIZATION_MODEL=\n"
+                               "DIARIZATION_DEVICE=\n")
+    constantes = _constantes(config, tmp_path)
+    assert constantes["DOWNLOAD_DIR"] == constantes["DESCARGAS_DE_FABRICA"]
+    assert Path(constantes["DOWNLOAD_DIR"]).is_absolute()
+    assert constantes["DEFAULT_MODEL"] == "medium"
+    assert constantes["TRANSCRIPTION_DEVICE"] == "cpu"
+    assert constantes["DIARIZATION_MODEL"] == "pyannote/speaker-diarization-community-1"
+    assert constantes["DIARIZATION_DEVICE"] == "auto"
+
+
+def test_una_carpeta_de_descargas_puesta_a_mano_se_respeta(tmp_path):
+    config = _montar(tmp_path, "DOWNLOAD_DIR=mis-descargas\n")
+    assert _constantes(config, tmp_path)["DOWNLOAD_DIR"] == "mis-descargas"

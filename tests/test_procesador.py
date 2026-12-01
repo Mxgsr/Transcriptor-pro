@@ -491,3 +491,51 @@ def test_una_carpeta_de_salida_imposible_falla_antes_de_transcribir(tmp_path, mo
         procesador.procesar_entrada(str(audio), "tiny", salida=estorbo / "dentro")
 
     transcribir.assert_not_called()
+
+
+# --- Audio sin voz y fallos al identificar hablantes ----------------------------------
+
+def test_audio_en_silencio_no_identifica_hablantes_y_lo_dice(tmp_path, monkeypatch):
+    audio = tmp_path / "silencio.mp3"
+    audio.write_bytes(b"")
+    monkeypatch.setattr(procesador, "transcribir_audio", MagicMock(return_value=[{"start": 0.0, "end": 0.0, "text": ""}]))
+    monkeypatch.setattr(procesador, "cargar_pipeline", MagicMock(return_value=object()))
+    diarizar = MagicMock()
+    monkeypatch.setattr(procesador, "diarizar_audio", diarizar)
+    pasos = []
+
+    resultado = procesador.procesar_entrada(str(audio), "tiny", diarizar=True, al_avanzar=pasos.append)
+
+    assert resultado.sin_voz is True
+    assert resultado.json_path is None and resultado.error_hablantes is None
+    assert "Identificando hablantes" not in pasos
+    diarizar.assert_not_called()
+    # El archivo se sigue creando (vacío), con el mismo nombre de siempre: quien lo espera lo encuentra
+    assert resultado.txt_path == tmp_path / "silencio.blocks.txt"
+    assert resultado.txt_path.read_text(encoding="utf-8") == ""
+
+
+def test_con_voz_sin_voz_es_falso(tmp_path, monkeypatch):
+    audio = tmp_path / "clase.mp3"
+    audio.write_bytes(b"")
+    monkeypatch.setattr(procesador, "transcribir_audio", MagicMock(return_value=SEGMENTOS))
+    assert procesador.procesar_entrada(str(audio), "tiny").sin_voz is False
+
+
+def test_si_falla_identificar_hablantes_el_mensaje_es_simple_y_queda_el_detalle(tmp_path, monkeypatch):
+    from src import historial
+
+    audio = tmp_path / "charla.mp3"
+    audio.write_bytes(b"")
+    monkeypatch.setattr(procesador, "transcribir_audio", MagicMock(return_value=[dict(s) for s in SEGMENTOS]))
+    monkeypatch.setattr(procesador, "cargar_pipeline", MagicMock(return_value=object()))
+    monkeypatch.setattr(procesador, "diarizar_audio",
+                        MagicMock(side_effect=OSError(28, "No space left on device")))
+    fallos = []
+
+    resultado = procesador.procesar_entrada(str(audio), "tiny", diarizar=True, al_fallar=fallos.append)
+
+    assert resultado.error_hablantes == procesador.errores.MENSAJE_DISCO_LLENO
+    assert fallos == [procesador.errores.MENSAJE_DISCO_LLENO]
+    assert resultado.txt_path.exists() and resultado.json_path is None
+    assert len(list((historial.carpeta() / "errores").glob("*.txt"))) == 1

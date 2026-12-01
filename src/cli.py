@@ -43,6 +43,24 @@ app = typer.Typer(
     context_settings={"help_option_names": ["-h", "--help"]},
 )
 
+
+
+def _salida_que_no_falla():
+    """
+    Cuando la salida no es UTF-8 (típico en Windows al guardarla en un archivo o pasarla a otro programa:
+    queda en cp1252), escribir «✓» o «🎙️» lanzaba UnicodeEncodeError y el programa se caía a medio trabajo.
+    Con errors="replace" lo que no se puede escribir sale como «?» y todo sigue.
+    """
+    for flujo in (sys.stdout, sys.stderr):
+        try:
+            if (getattr(flujo, "encoding", None) or "").lower().replace("-", "").replace("_", "") != "utf8":
+                flujo.reconfigure(errors="replace")
+        except Exception:  # una salida reemplazada por otra cosa (tests, entornos raros): se deja como está
+            pass
+
+
+_salida_que_no_falla()
+
 # Pantalla normal (progreso y resumen) y pantalla de errores y avisos
 consola = Console()
 consola_err = Console(stderr=True)
@@ -135,6 +153,10 @@ def transcribir(
     if usadas and not hablantes:
         consola_err.print(f"[yellow]ℹ Activé la identificación de hablantes porque usaste {', '.join(usadas)}.[/]")
         hablantes = True
+
+    if minimo is not None and maximo is not None and minimo > maximo:
+        raise typer.BadParameter(f"el mínimo ({minimo}) no puede ser mayor que el máximo ({maximo}).",
+                                 param_hint="--min")
 
     try:
         mapa_nombres = parsear_nombres(nombres)
@@ -246,7 +268,8 @@ def ejecutar_transcripcion(entrada: str, modelo: str, hablantes: bool = False, n
                 from src import menu
                 cuantos = len(_hablantes_en_orden(resultado.parrafos))
                 consola.print()
-                if _quiere_poner_nombres(menu, cuantos):
+                # Sin ningún hablante (audio casi vacío) no hay a quién ponerle nombre
+                if cuantos and _quiere_poner_nombres(menu, cuantos):
                     sugerencias = _sugerir_por_voz(resultado.huellas, {}, resultado.parrafos)
                     mapa = _escuchar_y_nombrar(resultado.parrafos, {}, resultado.audio_path, sugerencias)
                     if mapa:
@@ -996,7 +1019,10 @@ def _mostrar_resumen(resultado, segundos: float, desde_menu: bool = False):
         tabla.add_row("Cambiar nombres", Text(_limpio(f'transcriptor nombres "{resultado.json_path}" -e')))
 
     consola.print()
-    if resultado.error_hablantes:
+    if resultado.sin_voz:
+        # Un audio en silencio (o sin palabras) no es un «Listo» normal: el archivo queda vacío
+        titulo, color = "No se detectó voz en el audio", "yellow"
+    elif resultado.error_hablantes:
         titulo, color = "Listo, sin hablantes", "yellow"
     else:
         titulo, color = "Listo", "green"

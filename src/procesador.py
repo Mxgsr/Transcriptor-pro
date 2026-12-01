@@ -35,6 +35,7 @@ class Resultado:
     error_hablantes: Optional[str] = None  # por qué falló la diarización, si falló
     # Huella de voz de cada hablante, {"Hablante 1": [floats]}, para proponer nombres (src/voces.py)
     huellas: dict = field(default_factory=dict)
+    sin_voz: bool = False      # Whisper no encontró ninguna palabra (audio en silencio): el .txt queda vacío
 
 
 def _token_actual():
@@ -184,8 +185,12 @@ def procesar_entrada(entrada: str, modelo: str, diarizar: bool = False, nombres:
     # La transcripción completa ya está en el disco: el archivo de avance sobra
     parcial.borrar()
 
+    # Sin ninguna palabra (audio en silencio) no hay nada que repartir entre hablantes: se salta ese paso
+    # (antes corría entero para terminar preguntando por los nombres de «0 hablantes»)
+    sin_voz = not parrafos
+
     # PASO 4 (opcional): identificar hablantes y re-escribir el TXT con sus nombres
-    if pipeline is not None:
+    if pipeline is not None and not sin_voz:
         al_avanzar("Identificando hablantes")
         try:
             huellas_pyannote, etiquetas = {}, {}
@@ -195,7 +200,10 @@ def procesar_entrada(entrada: str, modelo: str, diarizar: bool = False, nombres:
             con_hablantes = asignar_hablantes([dict(s) for s in segmentos], turnos, etiquetas=etiquetas)
             huellas = traducir_huellas(huellas_pyannote, etiquetas)
         except Exception as e:
-            error_hablantes = str(e) or type(e).__name__
+            # Igual que al preparar: el mensaje simple si el error es de los conocidos, y el detalle
+            # guardado para poder pedir ayuda (antes aquí solo quedaba el texto técnico en pantalla)
+            error_hablantes = errores.mensaje_simple(e) or str(e) or type(e).__name__
+            errores.guardar_detalle(e)
             logger.info(f"No se pudo identificar a los hablantes; la transcripción se guardó sin ellos. Motivo: {error_hablantes}")
             al_fallar(error_hablantes)
         else:
@@ -218,6 +226,7 @@ def procesar_entrada(entrada: str, modelo: str, diarizar: bool = False, nombres:
         duracion=duracion,
         error_hablantes=error_hablantes,
         huellas=huellas,
+        sin_voz=sin_voz,
     )
 
 

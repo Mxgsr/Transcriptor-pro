@@ -54,3 +54,10 @@ def test_limpiar_segmentos_respeta_dos_seguidos_y_quita_las_palabras_de_un_texto
     assert [s["text"] for s in limpios] == ["Sí.", "Sí.", "Gracias."]
     assert "words" in limpios[0]
     assert "words" not in limpios[2]
+
+
+def test_las_cifras_repetidas_no_son_un_bucle():
+    assert quitar_repeticiones("Mi número es 7 7 7 7 2") == "Mi número es 7 7 7 7 2"
+    assert quitar_repeticiones("el código 12 12 12 12 fin") == "el código 12 12 12 12 fin"
+    # Pero una palabra repetida entre cifras sigue siendo un bucle
+    assert quitar_repeticiones("7 gracias gracias gracias gracias 7") == "7 gracias 7"

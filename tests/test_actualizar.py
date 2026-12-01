@@ -2,7 +2,6 @@
 # Pruebas de src/actualizar.py sin red ni instalaciones reales: urlopen, subprocess, sys.platform,
 # sys.prefix y shutil.which están simulados. Los zips «de GitHub» se arman en memoria.
 import io
-import json
 import os
 import shutil
 import subprocess

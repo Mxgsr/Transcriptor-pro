@@ -1,13 +1,14 @@
 # Ubicación: tests/test_cli.py
 import json
 import logging
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 from typer.testing import CliRunner
 
-from src import procesador
+from src import cli, procesador
 from src.cli import app, _texto_hablantes
 
 # La clase real, guardada antes de que los tests reemplacen tempfile.TemporaryDirectory
@@ -155,6 +156,59 @@ def test_fallo_de_hablantes_termina_con_aviso_y_la_transcripcion(monkeypatch, tm
     assert "Listo, sin hablantes" in resultado.output
     assert "se guardó sin ellos" in resultado.output
     assert "transcriptor nombres" not in resultado.output
+
+
+def test_audio_sin_voz_no_dice_listo_ni_pregunta_nombres(monkeypatch, tmp_path):
+    def sin_voz(entrada, modelo, al_avanzar, **kwargs):
+        al_avanzar("Transcribiendo")
+        return procesador.Resultado(audio_path=tmp_path / "silencio.mp3", txt_path=tmp_path / "silencio.blocks.txt",
+                                    json_path=None, parrafos=[], duracion=0.0, sin_voz=True)
+
+    monkeypatch.setattr(procesador, "procesar_entrada", sin_voz)
+
+    resultado = runner.invoke(app, ["transcribir", "silencio.mp3", "-d"])
+
+    assert resultado.exit_code == 0, resultado.output
+    assert "No se detectó voz en el audio" in resultado.output
+    assert "hablantes. ¿" not in resultado.output
+
+
+def test_min_mayor_que_max_es_error_de_uso(procesar):
+    resultado = runner.invoke(app, ["transcribir", "clase.mp3", "--min", "5", "--max", "2"])
+    assert resultado.exit_code == 2
+    assert "no puede ser mayor" in " ".join(resultado.output.split())
+    procesar.assert_not_called()
+
+
+def test_min_igual_a_max_es_valido(procesar):
+    assert runner.invoke(app, ["transcribir", "clase.mp3", "--min", "2", "--max", "2"]).exit_code == 0
+    assert procesar.call_args.kwargs["min_hablantes"] == 2
+
+
+def test_la_salida_que_no_es_utf8_no_tumba_el_programa(monkeypatch):
+    """En Windows, al guardar la salida en un archivo queda en cp1252 y «✓» lanzaba UnicodeEncodeError."""
+    import io
+
+    crudo = io.BytesIO()
+    salida = io.TextIOWrapper(crudo, encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", salida)
+    monkeypatch.setattr(sys, "stderr", salida)
+
+    cli._salida_que_no_falla()
+    print("✓ Listo 🎙️ señal")
+    salida.flush()
+
+    assert crudo.getvalue().decode("cp1252").startswith("? Listo ?")
+    assert "señal" in crudo.getvalue().decode("cp1252")   # lo que sí existe en cp1252 se conserva
+
+
+def test_la_salida_utf8_no_se_toca(monkeypatch):
+    import io
+
+    salida = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+    monkeypatch.setattr(sys, "stdout", salida)
+    cli._salida_que_no_falla()
+    assert salida.errors == "strict"
 
 
 def test_muestra_barra_con_porcentaje_y_audio_transcrito(monkeypatch, tmp_path):
@@ -961,7 +1015,7 @@ def test_revisar_sin_audio_no_ofrece_escuchar(escucha, preguntas, tmp_path):
 
 def test_revisar_sin_frases_dudosas(escucha, preguntas, tmp_path, capsys):
     _, json_path = _transcripcion_diarizada(tmp_path)
-    from utils.formatters import guardar_json, cargar_transcripcion
+    from utils.formatters import guardar_json
     guardar_json([{"start": 0, "end": 5, "text": "Hola a todos.", "speaker": "Hablante 1"}], json_path)
 
     assert _revisar(json_path) == 0
