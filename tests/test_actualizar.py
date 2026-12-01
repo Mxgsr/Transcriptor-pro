@@ -621,6 +621,62 @@ def test_actualizar_sin_uv(monkeypatch):
     assert actualizar.actualizar(Novedad("1.0.0", "main"), salida=lambda *_: None) == "error"
 
 
+# ---------------------------------------------------------------------------
+# actualizar_descargas (solo yt-dlp)
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def uv_pip(monkeypatch):
+    """Simula `uv pip install --upgrade yt-dlp`: guarda el comando y hace que la versión cambie (o no)."""
+    estado = {"version": "2026.1.1", "nueva": "2026.11.20", "codigo": 0, "llamadas": []}
+    monkeypatch.setattr(actualizar, "como_se_instalo", lambda: "uv_tool")
+    monkeypatch.setattr(actualizar, "buscar_uv", lambda: "/ruta/uv")
+    monkeypatch.setattr(actualizar, "version_descargas", lambda: estado["version"])
+
+    def run(comando, **kwargs):
+        estado["llamadas"].append({"comando": comando, "kwargs": kwargs})
+        if estado["codigo"] == 0:
+            estado["version"] = estado["nueva"]
+        return subprocess.CompletedProcess(comando, estado["codigo"], "", "falló")
+
+    monkeypatch.setattr(actualizar.subprocess, "run", run)
+    return estado
+
+
+def test_actualizar_descargas_sube_solo_yt_dlp_en_esta_instalacion(uv_pip, monkeypatch):
+    monkeypatch.setenv("HF_TOKEN", "hf_secreto")
+    assert actualizar.actualizar_descargas() == "listo"
+    llamada = uv_pip["llamadas"][0]
+    assert llamada["comando"] == ["/ruta/uv", "pip", "install", "--python", sys.executable, "--upgrade", "yt-dlp"]
+    assert "HF_TOKEN" not in llamada["kwargs"]["env"]
+    assert llamada["kwargs"]["env"]["UV_HTTP_TIMEOUT"] == "300"
+
+
+def test_actualizar_descargas_ya_al_dia(uv_pip):
+    uv_pip["nueva"] = uv_pip["version"]
+    assert actualizar.actualizar_descargas() == "al_dia"
+
+
+def test_actualizar_descargas_si_uv_falla(uv_pip):
+    uv_pip["codigo"] = 1
+    assert actualizar.actualizar_descargas() == "error"
+
+
+def test_actualizar_descargas_nunca_lanza(uv_pip, monkeypatch):
+    def run(*a, **k):
+        raise OSError("no se pudo lanzar uv")
+
+    monkeypatch.setattr(actualizar.subprocess, "run", run)
+    assert actualizar.actualizar_descargas() == "error"
+
+
+@pytest.mark.parametrize("instalacion, uv", [("otro", "/ruta/uv"), ("uv_tool", None)])
+def test_actualizar_descargas_solo_en_una_instalacion_del_instalador(uv_pip, monkeypatch, instalacion, uv):
+    monkeypatch.setattr(actualizar, "como_se_instalo", lambda: instalacion)
+    monkeypatch.setattr(actualizar, "buscar_uv", lambda: uv)
+    assert actualizar.actualizar_descargas() == "error"
+    assert uv_pip["llamadas"] == []
+
+
 def test_buscar_conserva_las_preferencias_guardadas_por_otro_mientras_consulta(monkeypatch):
     historial.guardar_preferencias(modelo="small")
     monkeypatch.setattr(actualizar, "version_instalada", lambda: "1.0.0")

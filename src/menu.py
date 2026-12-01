@@ -53,13 +53,16 @@ IDIOMAS = [
 ]
 
 NO_LO_SE = "No lo sé"
-CUANTOS = [NO_LO_SE, "2", "3", "4", "5 o más"]
+# "1" existe porque también hay audios de una sola persona (una charla, una nota de voz): sin esa opción
+# había que responder «No lo sé», y entonces a veces se inventaba un segundo hablante.
+CUANTOS = [NO_LO_SE, "1", "2", "3", "4", "5 o más"]
 NO_IDENTIFICAR = "no"  # respuesta a "¿Identifico quién habla?" que no es un número de personas
 
 # Pregunta única de hablantes cuando Configuración dice "preguntar cada vez"
 OPCIONES_HABLANTES = [
     ("No identificar", NO_IDENTIFICAR),
     ("Sí, no sé cuántos", NO_LO_SE),
+    ("Sí, 1 persona", "1"),
     ("Sí, 2 personas", "2"),
     ("Sí, 3 personas", "3"),
     ("Sí, 4 personas", "4"),
@@ -225,10 +228,30 @@ def iniciar():
             seguir = True
         except CerrarPrograma:
             seguir = False
+        except (typer.Exit, typer.Abort):
+            raise
+        except Exception as e:
+            # Red de seguridad: un error que nadie previó en una pantalla (un archivo dañado, un disco que
+            # se desconecta...) no debe cerrar el programa con texto técnico. Se muestra como los demás
+            # errores, el detalle queda guardado y se vuelve al menú.
+            seguir = _tras_error_inesperado(e)
         if seguir is False:
             consola.print("[dim]Hasta luego.[/]")
             return
         consola.print()
+
+
+def _tras_error_inesperado(e: Exception) -> bool:
+    """Muestra el error, ofrece ver o copiar el detalle y retorna True para seguir en el menú."""
+    logger.debug("Error inesperado en el menú", exc_info=True)
+    cli.ultimo_error = None
+    try:
+        cli._mostrar_error(e, detalle=False)
+        if cli.ultimo_error:
+            _que_hago_con_el_error(cli.ultimo_error)
+    except (Atras, KeyboardInterrupt, EOFError):
+        pass
+    return True
 
 
 def _necesita_preparacion() -> bool:
@@ -273,20 +296,29 @@ def flujo_transcribir():
         if not instalado_hablantes or modo_hablantes == ajustes.NUNCA:
             r["hablantes"], r["cuantos"] = False, None
             return False
-        if modo_hablantes == ajustes.SIEMPRE:
-            respuesta = elegir("¿Cuántas personas hablan?", CUANTOS, r["cuantos"] or prefs.get("cuantos", NO_LO_SE))
-        else:
-            if "respuesta_hablantes" in r:
-                defecto = r["respuesta_hablantes"]
-            elif prefs.get("hablantes", True):
-                defecto = prefs.get("cuantos") or NO_LO_SE
+        while True:
+            if modo_hablantes == ajustes.SIEMPRE:
+                respuesta = elegir("¿Cuántas personas hablan?", CUANTOS,
+                                   r["cuantos"] or prefs.get("cuantos", NO_LO_SE))
             else:
-                defecto = NO_IDENTIFICAR
-            respuesta = elegir("¿Identifico quién habla?", OPCIONES_HABLANTES, defecto)
-            r["respuesta_hablantes"] = respuesta
-            r["hablantes_dicho"] = respuesta != NO_IDENTIFICAR
-        r["hablantes"] = respuesta != NO_IDENTIFICAR
-        r["cuantos"] = respuesta if r["hablantes"] else None
+                if "respuesta_hablantes" in r:
+                    defecto = r["respuesta_hablantes"]
+                elif prefs.get("hablantes", True):
+                    defecto = prefs.get("cuantos") or NO_LO_SE
+                else:
+                    defecto = NO_IDENTIFICAR
+                respuesta = elegir("¿Identifico quién habla?", OPCIONES_HABLANTES, defecto)
+                r["respuesta_hablantes"] = respuesta
+                r["hablantes_dicho"] = respuesta != NO_IDENTIFICAR
+            r["hablantes"] = respuesta != NO_IDENTIFICAR
+            r["cuantos"] = respuesta if r["hablantes"] else None
+            # Sin clave la identificación falla: se dice ahora y no después de responder todo lo demás
+            if r["hablantes"] and not _hay_clave():
+                try:
+                    r["hablantes"] = _resolver_falta_de_clave()
+                except Atras:
+                    continue  # vuelve a esta misma pregunta
+            return
 
     # Cómo se llama la reunión: por defecto "<fecha de grabación> Reunión". Si se cambia el archivo,
     # la propuesta se recalcula (la fecha es la de ese audio).
@@ -339,6 +371,30 @@ def flujo_transcribir():
         return True
 
     return acciones_sobre(resultado.txt_path, resultado.json_path, "¿Y ahora?")
+
+
+def _hay_clave() -> bool:
+    try:
+        return bool(modelos.token_guardado())
+    except Exception as e:
+        logger.debug(f"Error ignorado ({type(e).__name__}): {e}")
+        return True  # si no se sabe, no se estorba: el error (si lo hay) saldrá al transcribir
+
+
+def _resolver_falta_de_clave() -> bool:
+    """
+    Falta la clave de Hugging Face y se pidió identificar hablantes: ofrece ponerla ahora o seguir sin
+    hablantes. Retorna True si quedó guardada (se sigue con hablantes) y False si se sigue sin ellos.
+    """
+    decision = elegir("Para identificar quién habla falta la clave gratuita de Hugging Face.", [
+        ("Configurar la clave ahora", "clave"),
+        ("Seguir sin identificar quién habla", "sin"),
+    ])
+    if decision == "sin":
+        return False
+    if not _configurar_clave():
+        raise Atras()
+    return True
 
 
 def _entrada(r: dict) -> str:
@@ -433,7 +489,8 @@ def _resumen_transcribir(entrada, modelo, hablantes, cuantos, idioma, salida, re
         resumen.append(f", en {_nombre_idioma(idioma).lower()}")
     if hablantes:
         if cuantos and cuantos != NO_LO_SE:
-            resumen.append(f", identificando {cuantos} hablantes")
+            resumen.append(", identificando 1 hablante" if cuantos == "1"
+                           else f", identificando {cuantos} hablantes")
         else:
             resumen.append(", identificando quién habla")
     resumen.append(".")
@@ -981,6 +1038,7 @@ def _buscar_actualizaciones() -> bool:
         return False
     if novedad is None:
         consola.print(f"[green]✓[/] Tienes la última versión ({escape(version)}).")
+        _ofrecer_actualizar_descargas()
         return False
     consola.print(f"Hay una versión nueva: {escape(novedad.version)} (tienes {escape(version)}).")
     try:
@@ -1002,6 +1060,31 @@ def _buscar_actualizaciones() -> bool:
         return True
     _avisar("No se pudo actualizar. Inténtalo más tarde o vuelve a ejecutar el instalador.")
     return False
+
+
+def _ofrecer_actualizar_descargas():
+    """
+    Sin versión nueva del programa todavía se puede subir el componente que descarga videos: los sitios
+    cambian seguido y un enlace puede dejar de funcionar sin que Transcriptor tenga nada nuevo.
+    Solo se ofrece en una instalación hecha con el instalador (las demás se actualizan como se instalaron).
+    """
+    if actualizar.como_se_instalo() != "uv_tool" or not actualizar.buscar_uv():
+        return
+    try:
+        elegir("Si algún enlace dejó de funcionar, puedo actualizar el componente que descarga videos.",
+               [("Actualizarlo ahora", True)], texto_volver="Volver")
+    except Atras:
+        return
+    with consola.status("Actualizando…"):
+        resultado = actualizar.actualizar_descargas()
+    if resultado == "listo":
+        # Si ya se usó en esta sesión, la versión vieja sigue cargada hasta abrir el programa de nuevo
+        reabrir = " Cierra y abre Transcriptor para usarlo." if "yt_dlp" in sys.modules else ""
+        consola.print(f"[green]✓[/] Actualizado.{reabrir}")
+    elif resultado == "al_dia":
+        consola.print("[green]✓[/] Ese componente ya estaba al día.")
+    else:
+        _avisar("No pude actualizarlo. Revisa tu conexión a internet e inténtalo más tarde.")
 
 
 def _avisar_si_falta(clave: str, valor):

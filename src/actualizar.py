@@ -470,6 +470,53 @@ def _actualizar_en_unix(novedad: Novedad, uv: str, salida) -> str:
         shutil.rmtree(temporal, ignore_errors=True)
 
 
+# ---------------------------------------------------------------------------
+# 5. Actualizar solo las descargas (yt-dlp)
+# ---------------------------------------------------------------------------
+# Los sitios de video cambian seguido y yt-dlp publica arreglos cada pocas semanas: un enlace puede dejar
+# de funcionar sin que haya una versión nueva de Transcriptor. Por eso se puede subir solo ese componente.
+_DESCARGAS = "yt-dlp"
+
+
+def version_descargas() -> Optional[str]:
+    """La versión instalada del componente que descarga videos, o None si no se puede saber."""
+    try:
+        from importlib import metadata
+        return metadata.version(_DESCARGAS)
+    except Exception:
+        return None
+
+
+def actualizar_descargas() -> str:
+    """
+    Sube yt-dlp dentro de la instalación de Transcriptor, sin tocar nada más.
+    Devuelve «listo» (se instaló una versión más nueva), «al_dia» (ya estaba la última) o «error».
+    A diferencia de actualizar(), no hace falta cerrar el programa: yt-dlp son archivos .py que nadie bloquea.
+    """
+    try:
+        if como_se_instalo() != "uv_tool":
+            logger.info("No se actualizan las descargas: no es una instalación de uv tool.")
+            return "error"
+        uv = buscar_uv()
+        if not uv:
+            logger.info("No se actualizan las descargas: no se encontró uv.")
+            return "error"
+        antes = version_descargas()
+        entorno = entorno_sin_secretos()
+        entorno.setdefault("UV_HTTP_TIMEOUT", "300")
+        # --python con el intérprete en uso: uv instala en el entorno de esta instalación y no en otro
+        comando = [uv, "pip", "install", "--python", sys.executable, "--upgrade", _DESCARGAS]
+        resultado = subprocess.run(comando, env=entorno, capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace", timeout=600)
+        if resultado.returncode != 0:
+            logger.warning("uv no pudo actualizar %s: %s", _DESCARGAS, (resultado.stderr or "").strip()[-500:])
+            return "error"
+        return "al_dia" if version_descargas() == antes else "listo"
+    except Exception as error:
+        logger.warning("No se pudieron actualizar las descargas: %s", error)
+        return "error"
+
+
 def actualizar(novedad: Novedad, salida=print) -> str:
     """Instala `novedad`. Devuelve «listo», «reiniciar_aparte» (Windows: cerrar el programa ya) o «error»."""
     try:

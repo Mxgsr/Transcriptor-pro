@@ -721,6 +721,8 @@ def act(monkeypatch):
     monkeypatch.setattr(actualizar, "como_se_instalo", lambda: f.instalacion)
     monkeypatch.setattr(actualizar, "buscar_uv", lambda: f.uv)
     monkeypatch.setattr(actualizar, "actualizar", f.actualizar)
+    f.descargas = MagicMock(return_value="listo")
+    monkeypatch.setattr(actualizar, "actualizar_descargas", f.descargas)
     return f
 
 
@@ -739,10 +741,35 @@ def test_actualizaciones_sin_conexion(act, monkeypatch, capsys):
     assert "No pude revisar: no hay conexión a internet." in capsys.readouterr().err
 
 
-def test_actualizaciones_ya_tienes_la_ultima(act, capsys):
+def test_actualizaciones_ya_tienes_la_ultima(guion, act, capsys):
     act.novedad = None
+    guion(("Si algún enlace dejó de funcionar", menu.Atras))
     assert menu._buscar_actualizaciones() is False
     assert "Tienes la última versión (2.0.0b1)." in capsys.readouterr().out
+    act.descargas.assert_not_called()
+
+
+@pytest.mark.parametrize("resultado, texto", [
+    ("listo", "Actualizado."),
+    ("al_dia", "Ese componente ya estaba al día."),
+    ("error", "No pude actualizarlo. Revisa tu conexión a internet e inténtalo más tarde."),
+])
+def test_sin_version_nueva_se_puede_actualizar_solo_las_descargas(guion, act, capsys, resultado, texto):
+    act.novedad = None
+    act.descargas.return_value = resultado
+    guion(("Si algún enlace dejó de funcionar", True))
+    assert menu._buscar_actualizaciones() is False
+    salida = capsys.readouterr()
+    assert texto in " ".join((salida.out + salida.err).replace("│", " ").split())
+    act.descargas.assert_called_once_with()
+    act.actualizar.assert_not_called()
+
+
+@pytest.mark.parametrize("instalacion, uv", [("otro", "/usr/bin/uv"), ("uv_tool", None)])
+def test_actualizar_descargas_no_se_ofrece_fuera_del_instalador(act, instalacion, uv):
+    act.novedad, act.instalacion, act.uv = None, instalacion, uv
+    assert menu._buscar_actualizaciones() is False   # sin guion: cualquier pregunta haría fallar la prueba
+    act.descargas.assert_not_called()
 
 
 def test_actualizaciones_ahora_no(guion, act, capsys):

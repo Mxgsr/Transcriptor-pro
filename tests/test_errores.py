@@ -54,6 +54,78 @@ def test_sin_internet(error):
     assert errores.mensaje_simple(error) == errores.MENSAJE_SIN_INTERNET
 
 
+# --- Descargas: el sitio respondió, pero con un error -----------------------------
+
+class DownloadError(Exception):  # como el de yt-dlp: se detecta por el nombre del tipo
+    pass
+
+
+def _descarga_fallida(causa, texto="ERROR: [youtube] abc: algo"):
+    """La misma cadena que deja downloader.descargar_audio: RuntimeError <- DownloadError <- causa."""
+    try:
+        try:
+            try:
+                raise causa
+            except Exception as c:
+                raise DownloadError(texto) from c
+        except DownloadError as d:
+            raise RuntimeError(f"Error crítico en yt-dlp descargando el audio: {d}") from d
+    except RuntimeError as e:
+        return e
+
+
+def _http(codigo):
+    return urllib.error.HTTPError("https://x", codigo, "x", {}, None)
+
+
+@pytest.mark.parametrize("codigo, esperado", [
+    (429, errores.MENSAJE_DESCARGA_MUCHAS),
+    (404, errores.MENSAJE_DESCARGA_NO_EXISTE),
+    (410, errores.MENSAJE_DESCARGA_NO_EXISTE),
+    (403, errores.MENSAJE_DESCARGA_RECHAZADA),
+    (500, errores.MENSAJE_DESCARGA_RECHAZADA),
+])
+def test_un_error_http_en_una_descarga_no_es_falta_de_internet(codigo, esperado):
+    mensaje = errores.mensaje_simple(_descarga_fallida(_http(codigo)))
+    assert mensaje == esperado
+    assert mensaje != errores.MENSAJE_SIN_INTERNET
+
+
+def test_un_error_http_fuera_de_una_descarga_tampoco_es_falta_de_internet():
+    assert errores.mensaje_simple(_encadenado(_http(403))) is None
+
+
+def test_el_codigo_http_se_lee_tambien_del_texto_y_de_otras_librerias():
+    class HTTPError(Exception):  # el de yt-dlp.networking: trae .status
+        status = 403
+
+    assert errores.codigo_http([HTTPError("x")]) == 403
+    assert errores.codigo_http([RuntimeError("ERROR: unable to download: HTTP Error 429: Too Many Requests")]) == 429
+    assert errores.codigo_http([RuntimeError("nada")]) is None
+    # Un atributo .status que no es de HTTP no cuenta
+    otro = RuntimeError("x")
+    otro.status = 404
+    assert errores.codigo_http([otro]) is None
+
+
+def test_descarga_sin_conexion_sigue_siendo_sin_internet():
+    e = _descarga_fallida(urllib.error.URLError("x"), "ERROR: Unable to download webpage: getaddrinfo failed")
+    assert errores.mensaje_simple(e) == errores.MENSAJE_SIN_INTERNET
+
+
+def test_descarga_que_falla_por_otra_cosa_muestra_el_motivo_y_el_consejo():
+    e = _descarga_fallida(ValueError("x"), "\x1b[0;31mERROR:\x1b[0m Unsupported URL: https://ejemplo.cl/" + "a" * 300)
+    mensaje = errores.mensaje_simple(e)
+    assert mensaje.startswith("No se pudo descargar ese enlace. Motivo: Unsupported URL: https://ejemplo.cl/")
+    assert "ERROR:" not in mensaje and "\x1b" not in mensaje
+    assert mensaje.endswith("…\n" + errores.CONSEJO_DESCARGAS)
+
+
+def test_video_que_no_existe_sin_codigo():
+    e = _descarga_fallida(ValueError("x"), "ERROR: [youtube] abc: Video unavailable")
+    assert errores.mensaje_simple(e) == errores.MENSAJE_DESCARGA_NO_EXISTE
+
+
 def test_sin_internet_en_una_causa_encadenada():
     assert errores.mensaje_simple(_encadenado(ConnectionError("x"))) == errores.MENSAJE_SIN_INTERNET
 

@@ -241,7 +241,7 @@ def test_el_modelo_del_env_aparece_aunque_no_este_en_la_lista(monkeypatch):
 
 
 @pytest.mark.parametrize("cuantos, esperado", [
-    (None, (None, None)), ("No lo sé", (None, None)), ("2", (2, None)), ("5 o más", (None, 5)),
+    (None, (None, None)), ("No lo sé", (None, None)), ("1", (1, None)), ("2", (2, None)), ("5 o más", (None, 5)),
 ])
 def test_numero_de_hablantes(cuantos, esperado):
     assert menu.numero_de_hablantes(cuantos) == esperado
@@ -279,12 +279,116 @@ def test_hablantes_preguntar_ofrece_no_identificar_y_recuerda(guion, instalado, 
     )
     menu.flujo_transcribir()
     valores = [v for _, v in guion.opciones_de("¿Identifico")]
-    assert valores == [menu.NO_IDENTIFICAR, menu.NO_LO_SE, "2", "3", "4", "5 o más"]
+    assert valores == [menu.NO_IDENTIFICAR, menu.NO_LO_SE, "1", "2", "3", "4", "5 o más"]
     assert guion.defecto_de("¿Identifico") == "4"
     kw = comandos.transcribir.call_args.kwargs
     assert (kw["hablantes"], kw["num"], kw["minimo"]) == (True, None, 5)
     assert historial.preferencias()["hablantes"] is True
     assert historial.preferencias()["cuantos"] == "5 o más"
+
+
+def test_se_puede_decir_que_habla_una_sola_persona(guion, instalado, comandos):
+    guion(
+        ("Arrastra el archivo o pega el enlace", "https://youtu.be/abc"),
+        ("¿Identifico quién habla?", "1"),
+        ("¿Cómo se llama esta reunión?", "Charla"),
+        ("¿Empiezo?", "empezar"),
+        ("¿Y ahora?", "menu"),
+    )
+    menu.flujo_transcribir()
+    kw = comandos.transcribir.call_args.kwargs
+    assert (kw["hablantes"], kw["num"], kw["minimo"]) == (True, 1, None)
+    assert historial.preferencias()["cuantos"] == "1"
+    assert "1" in menu.CUANTOS
+
+
+# --- Hablantes sin clave: se avisa en la pregunta, no después de responder todo ---------
+
+def test_sin_clave_se_puede_seguir_sin_identificar(guion, instalado, comandos, monkeypatch):
+    monkeypatch.setattr(menu, "_hay_clave", lambda: False)
+    guion(
+        ("Arrastra el archivo o pega el enlace", "https://youtu.be/abc"),
+        ("¿Identifico quién habla?", "2"),
+        ("falta la clave gratuita de Hugging Face", "sin"),
+        ("¿Cómo se llama esta reunión?", "Reunión"),
+        ("¿Empiezo?", "empezar"),
+        ("¿Y ahora?", "menu"),
+    )
+    menu.flujo_transcribir()
+    assert comandos.transcribir.call_args.kwargs["hablantes"] is False
+    # Lo que se quería sigue siendo la respuesta por defecto la próxima vez (cuando ya haya clave)
+    assert historial.preferencias()["hablantes"] is True
+
+
+def test_sin_clave_se_puede_configurar_en_el_momento(guion, instalado, comandos, monkeypatch):
+    monkeypatch.setattr(menu, "_hay_clave", lambda: False)
+    monkeypatch.setattr(menu, "_configurar_clave", lambda: True)
+    guion(
+        ("Arrastra el archivo o pega el enlace", "https://youtu.be/abc"),
+        ("¿Identifico quién habla?", "3"),
+        ("falta la clave gratuita de Hugging Face", "clave"),
+        ("¿Cómo se llama esta reunión?", "Reunión"),
+        ("¿Empiezo?", "empezar"),
+        ("¿Y ahora?", "menu"),
+    )
+    menu.flujo_transcribir()
+    kw = comandos.transcribir.call_args.kwargs
+    assert (kw["hablantes"], kw["num"]) == (True, 3)
+
+
+def test_sin_clave_volver_repite_la_pregunta_de_hablantes(guion, instalado, comandos, monkeypatch):
+    monkeypatch.setattr(menu, "_hay_clave", lambda: False)
+    guion(
+        ("Arrastra el archivo o pega el enlace", "https://youtu.be/abc"),
+        ("¿Identifico quién habla?", "2"),
+        ("falta la clave gratuita de Hugging Face", menu.Atras),
+        ("¿Identifico quién habla?", menu.NO_IDENTIFICAR),
+        ("¿Cómo se llama esta reunión?", "Reunión"),
+        ("¿Empiezo?", "empezar"),
+        ("¿Y ahora?", "menu"),
+    )
+    menu.flujo_transcribir()
+    assert comandos.transcribir.call_args.kwargs["hablantes"] is False
+    assert historial.preferencias()["hablantes"] is False
+
+
+def test_sin_clave_y_sin_pedir_hablantes_no_pregunta_nada_mas(guion, instalado, comandos, monkeypatch):
+    monkeypatch.setattr(menu, "_hay_clave", lambda: False)
+    guion(
+        ("Arrastra el archivo o pega el enlace", "https://youtu.be/abc"),
+        ("¿Identifico quién habla?", menu.NO_IDENTIFICAR),
+        ("¿Cómo se llama esta reunión?", "Reunión"),
+        ("¿Empiezo?", "empezar"),
+        ("¿Y ahora?", "menu"),
+    )
+    menu.flujo_transcribir()
+    assert comandos.transcribir.call_args.kwargs["hablantes"] is False
+
+
+# --- Red de seguridad del menú -----------------------------------------------------
+
+def test_un_error_inesperado_en_una_pantalla_no_cierra_el_menu(guion, monkeypatch, capsys):
+    def roto():
+        raise OSError("el disco se desconectó")
+
+    monkeypatch.setattr(menu, "flujo_mis_transcripciones", roto)
+    guion(
+        ("¿Qué quieres hacer?", "mis"),
+        ("¿Qué hago?", menu.Atras),          # ver/copiar el detalle: vuelve al menú
+        ("¿Qué quieres hacer?", "salir"),
+    )
+    menu.iniciar()
+    salida = capsys.readouterr()
+    assert "el disco se desconectó" in salida.err
+    assert "El detalle quedó guardado" in salida.err
+    assert "Hasta luego" in salida.out
+    assert list(historial.carpeta().glob("errores/*.txt"))
+
+
+def test_el_resumen_habla_de_un_hablante_en_singular():
+    resumen = menu._resumen_transcribir("a.mp3", "medium", True, "1", "es", None).plain
+    assert "identificando 1 hablante." in resumen
+    assert "identificando 3 hablantes." in menu._resumen_transcribir("a.mp3", "medium", True, "3", "es", None).plain
 
 
 def test_hablantes_siempre_solo_pregunta_cuantos(guion, instalado, comandos):
