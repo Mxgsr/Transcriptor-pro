@@ -275,6 +275,7 @@ def test_windows_usa_msvcrt(monkeypatch):
 def test_mac_crea_el_workflow_y_se_quita(tmp_path, monkeypatch):
     monkeypatch.setattr("sys.platform", "darwin")
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Path.home() cuando las pruebas corren en Windows
     monkeypatch.setattr(clic_derecho.subprocess, "run", MagicMock())
     monkeypatch.setattr(clic_derecho, "comando_del_programa", lambda: ["/opt/mi programa/transcriptor"])
     assert clic_derecho.disponible() and not clic_derecho.instalado()

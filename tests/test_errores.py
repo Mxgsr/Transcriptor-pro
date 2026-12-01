@@ -449,7 +449,8 @@ def test_detalle_mismo_contenido_que_armar_detalle(monkeypatch):
     monkeypatch.setattr(errores, "datetime", Reloj)
     e = RuntimeError("x")
     ruta = errores.guardar_detalle(e)
-    assert ruta.read_bytes() == errores.armar_detalle(e, momento).encode("utf-8")
+    # En Windows los saltos de línea se guardan como \r\n
+    assert ruta.read_bytes().replace(b"\r\n", b"\n") == errores.armar_detalle(e, momento).encode("utf-8")
 
 
 def test_detalle_en_windows_no_lanza(monkeypatch):

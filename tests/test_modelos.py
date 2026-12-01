@@ -160,7 +160,7 @@ def test_una_descarga_cortada_no_cuenta_como_descargado(hub, motor_mlx, tmp_path
     cortado.repo_path = tmp_path / "small"
     (cortado.repo_path / "blobs").mkdir(parents=True)
     (cortado.repo_path / "blobs" / "abc123.incomplete").write_bytes(b"x")
-    completo = _repo("mlx-community/whisper-tiny-mlx", 50)
+    completo = _repo(modelos.repo_de("tiny"), 50)
     completo.repo_path = tmp_path / "tiny"
     (completo.repo_path / "blobs").mkdir(parents=True)
     (completo.repo_path / "blobs" / "abc123").write_bytes(b"x")

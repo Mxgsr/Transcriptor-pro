@@ -185,10 +185,14 @@ def test_salidas_byte_a_byte_iguales_a_las_de_antes(tmp_path):
     txt, js = tmp_path / "r.blocks.txt", tmp_path / "r.blocks.json"
     formatters.guardar_txt_con_timestamps(parrafos, txt, encabezado="# T\n\n")
     formatters.guardar_json(parrafos, js, audio=tmp_path / "r.mp3", nombres={"Hablante 1": "Ana"})
-    assert txt.read_bytes() == "# T\n\n[00:00:00] Ana: Hola ñandú\n\n[00:01:05] Qué tal".encode("utf-8")
+    # En Windows los saltos de línea se guardan como \r\n (igual que antes de la escritura atómica)
+    def bytes_de(ruta):
+        return ruta.read_bytes().replace(b"\r\n", b"\n")
+
+    assert bytes_de(txt) == "# T\n\n[00:00:00] Ana: Hola ñandú\n\n[00:01:05] Qué tal".encode("utf-8")
     esperado = json.dumps({"audio": str(tmp_path / "r.mp3"), "nombres": {"Hablante 1": "Ana"},
                            "parrafos": parrafos}, ensure_ascii=False, indent=2)
-    assert js.read_bytes() == esperado.encode("utf-8")
+    assert bytes_de(js) == esperado.encode("utf-8")
     assert sorted(p.name for p in tmp_path.iterdir()) == ["r.blocks.json", "r.blocks.txt"]
 
 

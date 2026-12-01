@@ -105,7 +105,8 @@ def test_buscar_programa_con_extension_no_la_repite(monkeypatch, tmp_path):
 def test_config_pone_la_variable_solo_en_windows(tmp_path):
     # En otro proceso: importar config carga los .env, y así no se toca el entorno de las pruebas
     raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    entorno = {k: v for k, v in os.environ.items() if k != "NoDefaultCurrentDirectoryInExePath"}
+    # Sin distinguir mayúsculas: en Windows las variables de entorno llegan en mayúsculas
+    entorno = {k: v for k, v in os.environ.items() if k.lower() != "nodefaultcurrentdirectoryinexepath"}
     entorno["TRANSCRIPTOR_HOME"] = str(tmp_path)
     # dotenv y pathlib se importan antes de fingir Windows: shutil, por dentro, cargaría módulos
     # que solo existen en un Windows de verdad

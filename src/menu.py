@@ -1112,10 +1112,10 @@ def _para_escribir(carpeta: Optional[Path]) -> str:
 
 
 def corta(carpeta: Path) -> str:
-    """'/Users/max/Descargas' -> '~/Descargas'."""
+    """'/Users/max/Descargas' -> '~/Descargas' (con el separador del sistema: ~\\Descargas donde corresponda)."""
     carpeta = Path(carpeta)
     try:
-        return "~/" + str(carpeta.relative_to(Path.home()))
+        return str(Path("~") / carpeta.relative_to(Path.home()))
     except ValueError:
         return str(carpeta)
 

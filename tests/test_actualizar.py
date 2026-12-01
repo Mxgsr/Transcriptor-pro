@@ -9,6 +9,8 @@ import sys
 import time
 import zipfile
 from pathlib import Path
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 import pytest
 
@@ -357,7 +359,8 @@ def run_falso(monkeypatch):
     ejecutadas = []
 
     def run(comando, **kwargs):
-        zip_ = Path(comando[-1].split(" @ file://")[1])
+        # De «paquete @ file:///ruta» a una ruta de este sistema (en Windows, file:///C:/... -> C:\\...)
+        zip_ = Path(url2pathname(urlparse(comando[-1].split(" @ ")[1]).path))
         ejecutadas.append({"comando": comando, "kwargs": kwargs, "zip": zip_, "bytes": zip_.read_bytes()})
         return subprocess.CompletedProcess(comando, 0)
 

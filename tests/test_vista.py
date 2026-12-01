@@ -163,7 +163,8 @@ def test_vista_queda_privada(tmp_path, historial_temporal):
 def test_vista_mismo_contenido_que_generar_html(tmp_path, historial_temporal):
     txt, json_path = _crear_con_json(tmp_path)
     ruta = vista.crear_vista(txt, json_path, ir_a=2)
-    assert ruta.read_bytes() == vista.generar_html(vista.datos_de_vista(txt, json_path), 2).encode("utf-8")
+    esperado = vista.generar_html(vista.datos_de_vista(txt, json_path), 2).encode("utf-8")
+    assert ruta.read_bytes().replace(b"\r\n", b"\n") == esperado   # en Windows se guarda con \r\n
 
 
 def test_vista_en_windows_no_lanza(tmp_path, historial_temporal, monkeypatch):

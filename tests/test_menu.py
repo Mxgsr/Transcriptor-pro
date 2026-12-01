@@ -117,10 +117,16 @@ def audio(tmp_path):
 
 # --- Transcribir --------------------------------------------------------------
 
+def _arrastrada(ruta) -> str:
+    """Una ruta como queda al arrastrarla a la terminal: con los espacios escapados (Mi\\ audio.m4a), salvo en
+    Windows, donde la \\ separa carpetas y la ruta llega tal cual."""
+    return str(ruta) if os.name == "nt" else str(ruta).replace(" ", "\\ ")
+
+
 def test_transcribir_con_hablantes(guion, instalado, comandos, audio):
     ajustes.guardar(modelo="turbo")
     guion(
-        ("Arrastra el archivo o pega el enlace", str(audio).replace(" ", "\\ ")),  # como lo deja la Terminal al arrastrar
+        ("Arrastra el archivo o pega el enlace", _arrastrada(audio)),
         ("¿Identifico quién habla?", "3"),
         ("¿Cómo se llama esta reunión?", "Reunión de prueba"),
         ("¿Empiezo?", "empezar"),
@@ -543,7 +549,8 @@ def test_error_de_un_comando_se_muestra_y_el_menu_sigue(capsys):
 # --- Utilidades ---------------------------------------------------------------
 
 @pytest.mark.parametrize("escrito, esperado", [
-    ("/Users/max/Mi\\ audio\\ (1).m4a", "/Users/max/Mi audio (1).m4a"),
+    pytest.param("/Users/max/Mi\\ audio\\ (1).m4a", "/Users/max/Mi audio (1).m4a",
+                 marks=pytest.mark.skipif(os.name == "nt", reason="En Windows la \\ separa carpetas: no se quita")),
     ("'/Users/max/Mi audio.m4a'", "/Users/max/Mi audio.m4a"),
     ('  "/tmp/a b.mp3"  ', "/tmp/a b.mp3"),
     ("/tmp/normal.mp3 ", "/tmp/normal.mp3"),
@@ -608,7 +615,7 @@ def test_configuracion_cambia_y_guarda_cada_ajuste(guion, instalado, tmp_path, c
         ("¿Algo más?", "modo_hablantes"),
         ("¿Identifico quién habla", ajustes.SIEMPRE),
         ("¿Algo más?", "carpeta_descargas"),
-        ("Carpeta para el audio", str(descargas).replace(" ", "\\ ")),
+        ("Carpeta para el audio", _arrastrada(descargas)),
         ("¿Algo más?", "carpeta_salida"),
         ("¿Dónde guardo", "carpeta"),
         ("Carpeta para las transcripciones", str(textos)),
@@ -723,8 +730,8 @@ def test_transcribir_respeta_la_configuracion(guion, instalado, comandos, tmp_pa
 
 
 def test_corta():
-    assert menu.corta(Path.home() / "Descargas") == "~/Descargas"
-    assert menu.corta(Path("/Volumes/Disco")) == "/Volumes/Disco"
+    assert menu.corta(Path.home() / "Descargas") == str(Path("~") / "Descargas")
+    assert menu.corta(Path("/Volumes/Disco")) == str(Path("/Volumes/Disco"))
 
 
 # --- Volver atrás -------------------------------------------------------------

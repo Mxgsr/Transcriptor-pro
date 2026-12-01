@@ -51,6 +51,7 @@ def test_extraer_fragmento_llama_a_ffmpeg(tmp_path, monkeypatch):
 
 
 def test_comando_reproductor_prefiere_afplay(monkeypatch):
+    monkeypatch.setattr("sys.platform", "darwin")  # en Windows no se busca afplay (ver más abajo)
     monkeypatch.setattr(fragmentos.shutil, "which", lambda c: "/usr/bin/" + c if c in ("afplay", "ffplay") else None)
     assert fragmentos.comando_reproductor() == ["afplay"]
     monkeypatch.setattr(fragmentos.shutil, "which", lambda c: "/usr/bin/ffplay" if c == "ffplay" else None)
