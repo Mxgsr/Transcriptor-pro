@@ -22,12 +22,10 @@ jobs:
       - name: Ejecutar pytest
         run: python -m pytest -v
 
-  # Windows: aquí corren por primera vez las pruebas en un Windows de verdad (rutas con \, UTF-8 vs cp1252,
-  # archivos abiertos). Mientras no se sepa cuántas fallan por diferencias de las pruebas y no del programa,
-  # no bloquea el resto: si falla, se ve en la pestaña Actions pero el check general no se pone en rojo.
+  # Windows: las pruebas en un Windows de verdad (rutas con \, UTF-8 vs cp1252, archivos abiertos).
+  # Desde la 2.0.0b3 pasan todas, así que una falla aquí pone el check en rojo como cualquier otra.
   pytest-windows:
     runs-on: windows-latest
-    continue-on-error: true
     strategy:
       matrix:
         python-version: ["3.12"]

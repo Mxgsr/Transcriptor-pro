@@ -137,7 +137,7 @@ def test_transcribir_con_hablantes(guion, instalado, comandos, audio):
 
     comandos.transcribir.assert_called_once_with(
         entrada=str(audio), modelo="turbo", hablantes=True, num=3, minimo=None, idioma="es", salida=None,
-        carpeta_descargas=Path(config.DESCARGAS_DE_FABRICA), desde_menu=True,
+        carpeta_descargas=Path(config.DOWNLOAD_DIR), desde_menu=True,
         titulo="Reunión de prueba", fecha=ANY)
     assert historial.preferencias() == {"modelo": "turbo", "hablantes": True, "cuantos": "3"}
 
@@ -163,7 +163,7 @@ def test_transcribir_ofrece_lo_ultimo_que_elegiste(guion, instalado, comandos):
     assert guion.defecto_de("¿Qué modelo uso?") == "large"
     comandos.transcribir.assert_called_once_with(
         entrada="https://youtu.be/abc", modelo="large", hablantes=False, num=None, minimo=None,
-        idioma="es", salida=None, carpeta_descargas=Path(config.DESCARGAS_DE_FABRICA), desde_menu=True,
+        idioma="es", salida=None, carpeta_descargas=Path(config.DOWNLOAD_DIR), desde_menu=True,
         titulo="Reunión de prueba", fecha=ANY)
 
 
@@ -695,7 +695,9 @@ def test_configuracion_avisa_si_falta_instalar_algo(guion, instalado, capsys):
     assert "uv pip" not in salida
 
 
-def test_carpeta_de_descargas_de_fabrica_es_fija_y_no_depende_de_donde_se_ejecute():
+def test_carpeta_de_descargas_de_fabrica_es_fija_y_no_depende_de_donde_se_ejecute(monkeypatch):
+    # Como si el .env no dijera nada (el de quien corre las pruebas puede fijar otra carpeta)
+    monkeypatch.setattr(config, "DOWNLOAD_DIR", config.DESCARGAS_DE_FABRICA)
     assert Path(config.DESCARGAS_DE_FABRICA).is_absolute()
     assert ajustes.carpeta("carpeta_descargas") == Path(config.DESCARGAS_DE_FABRICA)
     assert "donde ejecutas transcriptor" not in menu._texto_descargas()
