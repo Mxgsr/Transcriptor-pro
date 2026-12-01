@@ -539,3 +539,15 @@ def test_si_falla_identificar_hablantes_el_mensaje_es_simple_y_queda_el_detalle(
     assert fallos == [procesador.errores.MENSAJE_DISCO_LLENO]
     assert resultado.txt_path.exists() and resultado.json_path is None
     assert len(list((historial.carpeta() / "errores").glob("*.txt"))) == 1
+
+
+def test_un_archivo_que_no_existe_no_crea_carpetas(tmp_path, monkeypatch):
+    transcribir = MagicMock(return_value=SEGMENTOS)
+    monkeypatch.setattr(procesador, "transcribir_audio", transcribir)
+
+    with pytest.raises(FileNotFoundError, match="No se encontró el audio"):
+        procesador.procesar_entrada(str(tmp_path / "carpeta mal escrita" / "reunion.m4a"), "tiny",
+                                    salida=tmp_path / "textos")
+
+    assert list(tmp_path.iterdir()) == []
+    transcribir.assert_not_called()

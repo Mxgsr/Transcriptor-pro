@@ -142,6 +142,9 @@ def procesar_entrada(entrada: str, modelo: str, diarizar: bool = False, nombres:
         logger.info(f"Detectado archivo local: {entrada}")
         # Convierte el texto de la ruta en un objeto Path de Python
         audio_path = Path(entrada).expanduser()
+        # Antes de crear la carpeta de salida: con una ruta mal escrita no hay que crear nada
+        if not audio_path.exists():
+            raise FileNotFoundError(f"No se encontró el audio en: {audio_path}")
 
     # Dónde quedará la transcripción. Se decide (y se crea la carpeta) antes de transcribir: si la carpeta
     # no se puede usar, mejor saberlo ahora que después de una hora de trabajo; y el avance se guarda ahí.

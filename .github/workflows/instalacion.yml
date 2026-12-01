@@ -16,7 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        # macos-latest es un Mac con chip Apple: ahí el motor es mlx-whisper
+        os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -42,7 +43,7 @@ jobs:
           transcriptor --help > ayuda.txt || exit /b 1
           type ayuda.txt
 
-      - name: La ayuda con la salida guardada en un archivo (Linux)
+      - name: La ayuda con la salida guardada en un archivo (Linux y Mac)
         if: runner.os != 'Windows'
         run: |
           transcriptor --help > ayuda.txt
@@ -59,8 +60,14 @@ jobs:
           $voz.Dispose()
           Get-Item prueba.wav | Format-List Name, Length
 
+      - name: Crear un audio de prueba con voz (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          say --file-format=WAVE --data-format=LEI16@16000 -o prueba.wav "Good morning everyone. This is a short test of the transcription program. Thank you for listening."
+          ls -l prueba.wav
+
       - name: Crear un audio de prueba con voz (Linux)
-        if: runner.os != 'Windows'
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng
           espeak-ng -w prueba.wav "Good morning everyone. This is a short test of the transcription program. Thank you for listening."
@@ -76,7 +83,7 @@ jobs:
           if not "%CODIGO%"=="0" exit /b %CODIGO%
           type prueba.blocks.txt
 
-      - name: Transcribir de punta a punta (Linux)
+      - name: Transcribir de punta a punta (Linux y Mac)
         if: runner.os != 'Windows'
         run: |
           transcriptor transcribir prueba.wav -m tiny -i en --sin-preguntas > salida.txt 2>&1 || { cat salida.txt; exit 1; }
@@ -101,7 +108,7 @@ jobs:
           transcriptor transcribir prueba.wav -m tiny -i en -d --sin-preguntas -o con-hablantes
           test -s con-hablantes/prueba.blocks.txt
 
-      - name: Los dos motores juntos en un mismo proceso (torch de pyannote + faster-whisper)
+      - name: Whisper junto a torch en un mismo proceso, entregando el avance mientras transcribe
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then PY="$(uv tool dir)/transcriptor-pro/Scripts/python.exe"; else PY="$(uv tool dir)/transcriptor-pro/bin/python"; fi
@@ -110,9 +117,13 @@ jobs:
           import pyannote.audio  # noqa: F401  (lo que carga identificar hablantes)
           from pathlib import Path
           from src.transcriber import motor, transcribir_audio
-          segmentos = transcribir_audio(Path("prueba.wav"), "tiny", language="en", mostrar_progreso=False)
+          recibidos = []  # lo que el motor va entregando para guardar el avance (src/avance.py)
+          segmentos = transcribir_audio(Path("prueba.wav"), "tiny", language="en", mostrar_progreso=False,
+                                        al_transcribir=recibidos.extend)
           print("motor:", motor(), "| torch:", torch.__version__, "| segmentos:", len(segmentos))
+          print("avance entregado:", recibidos)
           assert segmentos and segmentos[0]["text"].strip()
+          assert recibidos and "".join(s["text"] for s in recibidos).strip(), "el motor no entregó el avance"
           PY
 
       - name: El clic derecho transcribe en fila (candado, aviso al terminar)

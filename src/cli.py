@@ -4,6 +4,7 @@
 import contextlib
 import json
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -960,6 +961,13 @@ def _configurar_logs(detalle: bool):
         handlers=[handler],
         force=True,
     )
+    # huggingface_hub avisa en inglés, dos veces, «You are sending unauthenticated requests... set a HF_TOKEN»
+    # a quien descarga un modelo sin clave (lo normal si no se identifican hablantes): asusta y no hay nada
+    # que hacer. Sus errores de verdad llegan igual, como excepciones. Con -v se ve todo.
+    # La variable vale si la librería aún no se importó (la lee al importarse); el nivel, si ya se importó.
+    if not detalle:
+        os.environ.setdefault("HF_HUB_VERBOSITY", "error")
+    logging.getLogger("huggingface_hub").setLevel(logging.INFO if detalle else logging.ERROR)
 
 
 def _avisar_avance_guardado(e: BaseException):
