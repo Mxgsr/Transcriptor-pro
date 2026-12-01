@@ -2,7 +2,7 @@
 
 Convierte en texto un audio, un video o un enlace de YouTube. Puede reconocer quién habla en cada momento.
 
-> **Versión de prueba (beta).** Esta es la versión 2.0.0b2 ("V2-beta2"). Los instaladores de abajo instalan siempre la versión estable (la de la rama `main`), así que **no** instalan la beta. Para probar la beta, mira más abajo la sección «Probar la versión beta».
+> **Versión de prueba (beta).** Esta es la versión 2.0.0b3 ("V2-beta3"). Los instaladores de abajo instalan siempre la versión estable (la de la rama `main`), así que **no** instalan la beta. Para probar la beta, mira más abajo la sección «Probar la versión beta».
 
 ## 🛠️ Instalación paso a paso
 
@@ -39,6 +39,7 @@ No necesitas instalar nada antes: el instalador trae todo lo necesario.
 ### Actualizar o desinstalar
 
 - **Actualizar:** lo más simple es abrir `transcriptor` y elegir **Configuración › Buscar actualizaciones**; si hay una versión nueva, **Actualizar ahora** la instala sin pegar nada. Si ese camino no te funciona (por ejemplo, en la beta 1, que aún no lo tiene), vuelve a pegar la misma línea de instalación (si usas la beta, pega la línea de la sección «Probar la versión beta»).
+- **Si un enlace de video dejó de funcionar:** en **Configuración › Buscar actualizaciones**, cuando ya tienes la última versión, el programa te ofrece actualizar solo el componente que descarga videos. Los sitios de video cambian seguido y eso suele arreglarlo.
 - **Desinstalar:** escribe `uv tool uninstall transcriptor-pro`.
 
 ## 🧪 Probar la versión beta
@@ -58,7 +59,7 @@ Para que la transcripción diga quién habla en cada parte necesitas un token gr
 1. Crea una cuenta en [huggingface.co](https://huggingface.co/join).
 2. Acepta las condiciones del modelo en [esta página](https://huggingface.co/pyannote/speaker-diarization-community-1).
 3. Crea un token de tipo **Read** en [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) y cópialo.
-4. Vuelve a pegar la línea de instalación y, cuando te lo pida, pega el token.
+4. Abre `transcriptor`, entra a **Configuración › Clave de Hugging Face** y pega el token. (Si pides identificar quién habla sin tener la clave puesta, el programa te lo avisa en ese momento y te ofrece ponerla.)
 
 ## 🚀 Uso
 
@@ -73,12 +74,14 @@ Desde el menú puedes:
 ### Transcribir, en 3 pasos
 
 1. **Arrastra el archivo o pega el enlace.** Es un solo campo: sirve para las dos cosas.
-2. **¿Identifico quién habla?** Eliges: *No identificar*, *Sí, no sé cuántos*, o cuántas personas son (2, 3, 4, 5 o más). Si en Configuración elegiste *Siempre* o *Nunca*, esta pregunta cambia o no aparece. Si no tienes el componente para identificar hablantes, tampoco aparece.
+2. **¿Identifico quién habla?** Eliges: *No identificar*, *Sí, no sé cuántos*, o cuántas personas son (1, 2, 3, 4, 5 o más). Si en Configuración elegiste *Siempre* o *Nunca*, esta pregunta cambia o no aparece. Si no tienes el componente para identificar hablantes, tampoco aparece.
 3. **¿Cómo se llama esta reunión?** Te propone la fecha de grabación y "Reunión" (por ejemplo `2026-11-01 Reunión`). Aprieta Enter para aceptar o escribe otro nombre.
 
 Al final, **¿Empiezo?** Si quieres cambiar el modelo, el idioma o la carpeta solo para esta vez, entra a **Más opciones…**.
 
 La transcripción se guarda como `AAAA-MM-DD Nombre.blocks.txt` (por ejemplo `2026-11-01 Reunión.blocks.txt`). Arriba lleva el título, la fecha, la duración y los participantes; debajo, el texto con la hora de cada párrafo. Si ya existe un archivo con ese nombre, no lo pisa: agrega `(2)`, `(3)`… La primera vez que usas un modelo se descarga solo, así que necesitas internet.
+
+**Si la transcripción se corta a medias** (se apaga el computador, la cancelas, falla algo), no se pierde todo: mientras transcribe, el programa guarda el avance más o menos una vez por minuto en un archivo `Nombre.parcial.txt`, en la misma carpeta. Cuando la transcripción termina bien, ese archivo se borra solo.
 
 ### Ponerles nombre a los hablantes
 
