@@ -20,8 +20,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
-      # Carpeta de datos aparte y sin telemetría de Hugging Face en la prueba
-      TRANSCRIPTOR_HOME: ${{ runner.temp }}/transcriptor-home
       HF_HUB_DISABLE_TELEMETRY: "1"
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +28,8 @@ jobs:
       - name: Instalar desde un zip, como el instalador
         shell: bash
         run: |
+          # Carpeta de datos aparte para la prueba (historial, errores, candado)
+          echo "TRANSCRIPTOR_HOME=$RUNNER_TEMP/transcriptor-home" >> "$GITHUB_ENV"
           git archive --format=zip --prefix=Transcriptor-pro/ -o "$RUNNER_TEMP/transcriptor.zip" HEAD
           URI=$(python -c "import pathlib, sys; print(pathlib.Path(sys.argv[1]).resolve().as_uri())" "$RUNNER_TEMP/transcriptor.zip")
           uv tool install --python 3.11 "transcriptor-pro[diarizacion] @ $URI"
