@@ -459,29 +459,31 @@ def _hablantes_en_orden(parrafos: list) -> list:
 
 
 # Valores de las listas de _escuchar_y_nombrar
-_NOMBRE, _REPETIR, _OTRO_FRAGMENTO, _MISMA, _SUGERIDO = "nombre", "repetir", "otro_fragmento", "misma", "sugerido"
-_OTRO_NOMBRE = "otro_nombre"
+_NUEVO, _CONOCIDO, _REPETIR, _OTRO_FRAGMENTO, _MISMA, _SUGERIDO = (
+    "nuevo", "conocido", "repetir", "otro_fragmento", "misma", "sugerido")
 
 
 def _validar_nombre(texto: str):
     return True if texto.strip() else "Escribe un nombre."
 
 
-def _pedir_nombre(menu, ocupados: set) -> str:
-    """
-    Con personas guardadas: lista con ellas (menos las ya usadas en esta transcripción) y «Otro nombre…».
-    Sin personas: directo a escribir. Esc (menu.Atras) sube a quien llama.
-    """
+def _nombres_conocidos(ocupados: set) -> list:
+    """Los nombres guardados de otras veces, menos los ya usados en esta transcripción."""
     try:
         from src import historial
-        guardadas = [p for p in historial.personas() if p not in ocupados]
+        return [p for p in historial.personas() if p not in ocupados]
     except Exception:
-        guardadas = []
-    if guardadas:
-        eleccion = menu.elegir("¿Cómo se llama?", [*guardadas, ("Otro nombre…", _OTRO_NOMBRE)])
-        if eleccion != _OTRO_NOMBRE:
-            return eleccion
+        return []
+
+
+def _pedir_nombre_nuevo(menu) -> str:
+    """Campo de texto libre. Esc (menu.Atras) sube a quien llama."""
     return menu.texto("Nombre:", validar=_validar_nombre).strip()
+
+
+def _elegir_nombre_conocido(menu, conocidos: list) -> str:
+    """Lista de los nombres guardados. Esc (menu.Atras) sube a quien llama."""
+    return menu.elegir("¿Cuál de los nombres guardados?", conocidos)
 
 
 def _escuchar_y_nombrar(parrafos: list, nombres_actuales: dict, audio: Optional[Path],
@@ -548,7 +550,11 @@ def _escuchar_y_nombrar(parrafos: list, nombres_actuales: dict, audio: Optional[
                     lista = []
                     if sugerido:
                         lista.append((f"Es {sugerido}", _SUGERIDO))
-                    lista.append(("Ponerle nombre", _NOMBRE))
+                    ocupados = {nombre_de(e) for e in etiquetas if e != etiqueta}
+                    conocidos = _nombres_conocidos(ocupados)
+                    lista.append(("Poner un nombre nuevo", _NUEVO))
+                    if conocidos:
+                        lista.append(("Elegir un nombre conocido", _CONOCIDO))
                     if reproductor:
                         lista.append(("Escuchar otra vez", _REPETIR))
                     if len(opciones) > 1:
@@ -572,10 +578,10 @@ def _escuchar_y_nombrar(parrafos: list, nombres_actuales: dict, audio: Optional[
                     nuevo = None
                     if eleccion == _SUGERIDO:
                         nuevo = sugerido
-                    elif eleccion == _NOMBRE:
-                        ocupados = {nombre_de(e) for e in etiquetas if e != etiqueta}
+                    elif eleccion in (_NUEVO, _CONOCIDO):
                         try:
-                            nuevo = _pedir_nombre(menu, ocupados)
+                            nuevo = (_pedir_nombre_nuevo(menu) if eleccion == _NUEVO
+                                     else _elegir_nombre_conocido(menu, conocidos))
                         except menu.Atras:
                             mostrar = False
                             continue

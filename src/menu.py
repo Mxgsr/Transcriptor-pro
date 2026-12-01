@@ -616,6 +616,7 @@ def _elegir_ajuste(mensaje: str, salida: Optional[Path]) -> str:
         (f"Carpeta de las transcripciones: {corta(salida) if salida else 'junto al audio'}", "carpeta_salida"),
         (f"Sin internet: {'sí' if ajustes.valor('sin_internet') else 'no'}", "sin_internet"),
         (f"Reconocer voces: {'sí' if ajustes.valor('reconocer_voces') else 'no'}", "reconocer_voces"),
+        *_entrada_nombres_guardados(),
         *_entrada_voces_guardadas(),
         *_entrada_clave(),
         ("Modelos (descargar o eliminar)", "modelos"),
@@ -644,6 +645,33 @@ def _entrada_clic_derecho() -> list:
     if not clic_derecho.disponible():
         return []
     return [(f"Transcribir con clic derecho: {'sí' if clic_derecho.instalado() else 'no'}", "clic_derecho")]
+
+
+def _entrada_nombres_guardados() -> list:
+    """«Nombres guardados: N» solo si hay alguno (son los que se ofrecen al ponerle nombre a un hablante)."""
+    try:
+        cuantos = len(historial.personas())
+    except Exception as e:
+        logger.debug(f"Error ignorado ({type(e).__name__}): {e}")
+        return []
+    return [(f"Nombres guardados: {cuantos}", "nombres_guardados")] if cuantos else []
+
+
+def _gestionar_nombres_guardados():
+    """Quitar un nombre de la lista (y su voz, si la hay). Esc vuelve a Configuración. Retorna None."""
+    while True:
+        nombres = historial.personas()
+        if not nombres:
+            return None
+        eleccion = elegir("Nombres guardados (solo están en este computador). ¿Cuál quito?", nombres)
+        if si_no(f"¿Quito el nombre {eleccion} de la lista? También olvidaré su voz, si la tenía guardada.",
+                 defecto=False):
+            historial.olvidar_persona(eleccion)
+            try:
+                voces.olvidar(eleccion)
+            except Exception as e:
+                logger.debug(f"Error ignorado ({type(e).__name__}): {e}")
+            consola.print(f"[green]✓[/] Quité el nombre {escape(str(eleccion))}.")
 
 
 def _entrada_voces_guardadas() -> list:
@@ -676,6 +704,8 @@ def _gestionar_voces_guardadas():
 
 def _cambiar_ajuste(clave: str):
     """Pregunta el nuevo valor de un ajuste. Retorna None si no cambia."""
+    if clave == "nombres_guardados":  # tampoco: es la lista de nombres para quitar
+        return _gestionar_nombres_guardados()
     if clave == "voces_guardadas":  # no es un ajuste con valor: es la lista de voces para olvidar
         return _gestionar_voces_guardadas()
     # Tampoco son ajustes con valor: acciones. Siempre retornan None (no hay nada que guardar)

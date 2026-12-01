@@ -83,7 +83,7 @@ La transcripción se guarda como `AAAA-MM-DD Nombre.blocks.txt` (por ejemplo `20
 ### Ponerles nombre a los hablantes
 
 Después de identificar a los hablantes, el programa te ofrece escucharlos uno por uno. Con las flechas eliges:
-- **Ponerle nombre:** escoges a alguien de la lista de personas que ya nombraste antes, o escribes uno nuevo.
+- **Poner un nombre nuevo / Elegir un nombre conocido:** escribes un nombre, o escoges uno de los que ya guardaste antes. Si uno quedó mal escrito, lo quitas en Configuración → «Nombres guardados».
 - **Escuchar otra vez** o **Otro fragmento:** para reconocer mejor la voz.
 - **Es la misma persona que…:** si un mismo hablante quedó dividido en dos, los unes.
 - **Dejar como está:** no le cambias el nombre.

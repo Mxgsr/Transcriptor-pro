@@ -148,3 +148,14 @@ def recordar_personas(nombres):
         veces = anterior.get("veces") if isinstance(anterior.get("veces"), int) else 0
         datos[n] = {"veces": veces + 1, "ultima": ahora}
     _escribir(ARCHIVO_PERSONAS, datos)
+
+
+def olvidar_persona(nombre) -> bool:
+    """Quita un nombre de la lista de guardados (p. ej. uno mal escrito). Retorna False si no estaba."""
+    with _candado:
+        datos = _leer(ARCHIVO_PERSONAS, {})
+        if nombre not in datos:
+            return False
+        del datos[nombre]
+        _escribir(ARCHIVO_PERSONAS, datos)
+        return True

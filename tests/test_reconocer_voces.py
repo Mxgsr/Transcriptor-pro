@@ -358,3 +358,40 @@ def test_configuracion_olvidar_todas_con_confirmacion(guion):
     menu.flujo_configuracion()
 
     assert voces.conocidas() == []
+
+
+# --- Nombres guardados (los que se ofrecen al ponerle nombre a un hablante) ----------
+
+def test_sin_nombres_guardados_no_aparece_la_entrada(guion):
+    guion(("¿Qué quieres cambiar?", menu.Atras))
+
+    menu.flujo_configuracion()
+
+    assert not any(t.startswith("Nombres guardados") for t in _textos_de_la_lista(guion))
+
+
+def test_configuracion_quitar_un_nombre_mal_escrito(guion):
+    from src import historial
+    historial.recordar_personas(["MaMax", "Max"])
+    voces.recordar("MaMax", ANA)
+    guion(("¿Qué quieres cambiar?", "nombres_guardados"), ("Nombres guardados", "MaMax"),
+          ("¿Quito el nombre MaMax", True), ("Nombres guardados", menu.Atras),
+          ("¿Algo más?", menu.Atras))
+
+    menu.flujo_configuracion()
+
+    assert historial.personas() == ["Max"]
+    assert voces.conocidas() == []  # su voz también
+    assert "Nombres guardados: 2" in _textos_de_la_lista(guion)
+
+
+def test_quitar_un_nombre_pide_confirmacion(guion):
+    from src import historial
+    historial.recordar_personas(["Ana"])
+    guion(("¿Qué quieres cambiar?", "nombres_guardados"), ("Nombres guardados", "Ana"),
+          ("¿Quito el nombre Ana", False), ("Nombres guardados", menu.Atras),
+          ("¿Algo más?", menu.Atras))
+
+    menu.flujo_configuracion()
+
+    assert historial.personas() == ["Ana"]

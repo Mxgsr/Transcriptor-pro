@@ -241,7 +241,7 @@ def _transcripcion_diarizada(tmp_path):
 def preguntas(monkeypatch):
     """
     Simula las listas con flechas (menu.elegir) y el campo de texto (menu.texto) con respuestas en cola.
-    Para elegir, la respuesta es el TEXTO de la opción ("Ponerle nombre"); "ESC" simula la tecla Esc.
+    Para elegir, la respuesta es el TEXTO de la opción ("Poner un nombre nuevo"); "ESC" simula la tecla Esc.
     Registra cada pregunta en .hechas como (mensaje, [textos de las opciones], texto_volver).
     """
     from src import menu
@@ -299,8 +299,8 @@ def test_al_terminar_ofrece_escuchar_y_nombrar(monkeypatch, tmp_path, escucha, p
 
     # Hablante 1 tiene dos fragmentos: oye el segundo y le pone Ana. Hablante 2: Luis.
     preguntas.poner(SI_NOMBRES,
-                    "Otro fragmento", "Ponerle nombre", "Ana",
-                    "Ponerle nombre", "Luis")
+                    "Otro fragmento", "Poner un nombre nuevo", "Ana",
+                    "Poner un nombre nuevo", "Luis")
 
     resultado = runner.invoke(app, ["transcribir", "charla.mp3", "-d"])
 
@@ -383,7 +383,7 @@ def test_nombres_escuchar(tmp_path, escucha, preguntas):
     _, json_path = _transcripcion_diarizada(tmp_path)
 
     # Escuchar otra vez · Ana · Dejar como está "Hablante 2"
-    preguntas.poner("Escuchar otra vez", "Ponerle nombre", "Ana", "Dejar como está")
+    preguntas.poner("Escuchar otra vez", "Poner un nombre nuevo", "Ana", "Dejar como está")
     resultado = runner.invoke(app, ["nombres", str(json_path), "-e"])
 
     assert resultado.exit_code == 0, resultado.output
@@ -397,7 +397,7 @@ def test_nombres_escuchar_sin_audio_muestra_solo_texto(tmp_path, escucha, pregun
     audio, json_path = _transcripcion_diarizada(tmp_path)
     audio.unlink()
 
-    preguntas.poner("Ponerle nombre", "Ana", "Ponerle nombre", "Luis")
+    preguntas.poner("Poner un nombre nuevo", "Ana", "Poner un nombre nuevo", "Luis")
     resultado = runner.invoke(app, ["nombres", str(json_path), "-e"])
 
     assert resultado.exit_code == 0, resultado.output
@@ -604,59 +604,63 @@ def test_elegir_una_persona_guardada(escucha, preguntas):
     from src import historial
     historial.recordar_personas(["Ana", "Luis"])
     historial.recordar_personas(["Luis"])
-    preguntas.poner("Ponerle nombre", "Luis",
+    preguntas.poner("Elegir un nombre conocido", "Luis",
                     "Dejar como está", "Dejar como está")
 
     assert _nombrar() == {"Hablante 1": "Luis"}
     mensaje, opciones, _, _ = preguntas.hechas[1]
-    assert mensaje == "¿Cómo se llama?"
-    assert opciones == ["Luis", "Ana", "Otro nombre…"]  # el más usado primero
+    assert mensaje == "¿Cuál de los nombres guardados?"
+    assert opciones == ["Luis", "Ana"]  # el más usado primero, sin «Otro nombre…»
+    # Las dos formas de nombrar son opciones distintas de la lista del hablante
+    lista = preguntas.hechas[0][1]
+    assert "Poner un nombre nuevo" in lista and "Elegir un nombre conocido" in lista
 
 
 def test_las_personas_ya_asignadas_no_se_vuelven_a_ofrecer(escucha, preguntas):
     from src import historial
     historial.recordar_personas(["Ana", "Luis"])
-    preguntas.poner("Ponerle nombre", "Ana",
-                    "Ponerle nombre", "Luis",
+    preguntas.poner("Elegir un nombre conocido", "Ana",
+                    "Elegir un nombre conocido", "Luis",
                     "Dejar como está")
 
     assert _nombrar() == {"Hablante 1": "Ana", "Hablante 2": "Luis"}
     # Al segundo solo le queda Luis; Ana ya es el Hablante 1
-    assert preguntas.hechas[3][1] == ["Luis", "Otro nombre…"]
+    assert preguntas.hechas[3][1] == ["Luis"]
 
 
-def test_otro_nombre_y_validacion(escucha, preguntas):
+def test_nombre_nuevo_aunque_haya_guardados_y_validacion(escucha, preguntas):
     from src import cli, historial
     historial.recordar_personas(["Ana"])
-    preguntas.poner("Ponerle nombre", "Otro nombre…", "Marta",
+    preguntas.poner("Poner un nombre nuevo", "Marta",
                     "Dejar como está", "Dejar como está")
 
     assert _nombrar() == {"Hablante 1": "Marta"}
+    assert preguntas.hechas[1][1] == "texto"  # directo al campo de texto, sin lista de por medio
     # Un nombre vacío no pasa la validación del campo de texto
     assert cli._validar_nombre("   ") is not True
     assert cli._validar_nombre("Marta") is True
 
 
-def test_sin_personas_guardadas_va_directo_a_escribir(escucha, preguntas):
-    preguntas.poner("Ponerle nombre", "Marta", "Dejar como está", "Dejar como está")
+def test_sin_nombres_guardados_no_se_ofrece_elegir_uno_conocido(escucha, preguntas):
+    preguntas.poner("Poner un nombre nuevo", "Marta", "Dejar como está", "Dejar como está")
 
     assert _nombrar() == {"Hablante 1": "Marta"}
+    assert "Elegir un nombre conocido" not in preguntas.hechas[0][1]
     assert preguntas.hechas[1][1] == "texto"
 
 
 def test_esc_al_escribir_o_elegir_nombre_vuelve_a_la_lista_del_hablante(escucha, preguntas):
     from src import historial
-    # Sin personas: Esc al escribir
-    preguntas.poner("Ponerle nombre", "ESC", "Dejar como está", "Dejar como está", "Dejar como está")
+    # Esc al escribir
+    preguntas.poner("Poner un nombre nuevo", "ESC", "Dejar como está", "Dejar como está", "Dejar como está")
     assert _nombrar() == {}
     assert preguntas.hechas[0][0] == preguntas.hechas[2][0] == "¿Quién es Hablante 1?"
 
-    # Con personas: Esc en la lista de personas y en «Otro nombre…»
+    # Con nombres guardados: Esc en la lista de conocidos
     historial.recordar_personas(["Ana"])
     preguntas.hechas.clear()
-    preguntas.poner("Ponerle nombre", "ESC",
-                    "Ponerle nombre", "Otro nombre…", "ESC",
-                    "Ponerle nombre", "Ana",
+    preguntas.poner("Elegir un nombre conocido", "ESC",
+                    "Elegir un nombre conocido", "Ana",
                     "Dejar como está", "Dejar como está")
     assert _nombrar() == {"Hablante 1": "Ana"}
 
@@ -664,7 +668,7 @@ def test_esc_al_escribir_o_elegir_nombre_vuelve_a_la_lista_del_hablante(escucha,
 def test_misma_persona_que_une_los_dos_en_el_texto(tmp_path, escucha, preguntas):
     audio, json_path = _transcripcion_diarizada(tmp_path)
     # Hablante 1 = Ana; Hablante 2 = la misma persona que Ana
-    preguntas.poner("Ponerle nombre", "Ana",
+    preguntas.poner("Poner un nombre nuevo", "Ana",
                     "Es la misma persona que…", "Ana")
 
     resultado = runner.invoke(app, ["nombres", str(json_path), "-e"])
@@ -685,7 +689,7 @@ def test_misma_persona_no_se_ofrece_al_primero_ni_si_todos_tienen_su_nombre(escu
 
 
 def test_misma_persona_ofrece_el_nombre_nuevo_de_los_anteriores(escucha, preguntas):
-    preguntas.poner("Ponerle nombre", "Ana",
+    preguntas.poner("Poner un nombre nuevo", "Ana",
                     "Dejar como está",
                     "Es la misma persona que…", "Ana")
     assert _nombrar() == {"Hablante 1": "Ana", "Hablante 3": "Ana"}
@@ -729,19 +733,19 @@ def test_sin_audio_no_se_ofrece_escuchar_otra_vez(escucha, preguntas):
 
 
 def test_poner_el_mismo_nombre_que_ya_tiene_no_cambia_nada(escucha, preguntas):
-    preguntas.poner("Ponerle nombre", "Ana", "Dejar como está", "Dejar como está")
+    preguntas.poner("Poner un nombre nuevo", "Ana", "Dejar como está", "Dejar como está")
     assert _nombrar(actuales={"Hablante 1": "Ana"}) == {}
 
 
 def test_sugerencia_es_la_primera_opcion_y_la_de_por_defecto(escucha, preguntas):
-    preguntas.poner("Es Ana", "Dejar como está", "Ponerle nombre", "Marta")
+    preguntas.poner("Es Ana", "Dejar como está", "Poner un nombre nuevo", "Marta")
 
     mapa = _nombrar(sugerencias={"Hablante 1": "Ana", "Hablante 3": "Luis"})
 
     assert mapa == {"Hablante 1": "Ana", "Hablante 3": "Marta"}
     primera = preguntas.hechas[0]
     assert primera[1][0] == "Es Ana" and primera[3] == "sugerido"
-    assert primera[1][1] == "Ponerle nombre"
+    assert primera[1][1] == "Poner un nombre nuevo"
     # Sin sugerencia para el Hablante 2, la lista no cambia
     assert not preguntas.hechas[1][1][0].startswith("Es ")
     assert preguntas.hechas[2][1][0] == "Es Luis"
@@ -757,7 +761,7 @@ def test_ctrl_c_en_las_listas_sube(escucha, monkeypatch):
 def test_nombres_escuchar_recuerda_las_personas(tmp_path, escucha, preguntas):
     from src import historial
     _, json_path = _transcripcion_diarizada(tmp_path)
-    preguntas.poner("Ponerle nombre", "Ana", "Dejar como está")
+    preguntas.poner("Poner un nombre nuevo", "Ana", "Dejar como está")
 
     resultado = runner.invoke(app, ["nombres", str(json_path), "-e"])
 
@@ -777,7 +781,7 @@ def test_nombres_con_lista_recuerda_las_personas(tmp_path):
 
 def test_no_se_propone_un_nombre_ya_dado_a_otro_hablante(escucha, preguntas):
     # El Hablante 1 se llamó Ana a mano: para el Hablante 3 ya no se ofrece "Es Ana" (uniría a dos personas)
-    preguntas.poner("Ponerle nombre", "Ana", "Dejar como está", "Dejar como está")
+    preguntas.poner("Poner un nombre nuevo", "Ana", "Dejar como está", "Dejar como está")
 
     _nombrar(sugerencias={"Hablante 3": "Ana"})
 
