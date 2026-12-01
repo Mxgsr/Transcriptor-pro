@@ -174,6 +174,75 @@ def test_transcribir_informa_el_progreso_en_segundos_de_audio(tmp_path, mlx_tran
     assert modulo_transcribe.tqdm == "tqdm original"
 
 
+def test_mlx_entrega_los_segmentos_de_cada_ventana_para_guardar_el_avance(tmp_path, mlx_transcribe, monkeypatch):
+    """mlx-whisper no avisa por segmento: se envuelve su add_word_timestamps, que corre una vez por ventana."""
+    import sys
+    import types
+
+    modulo_transcribe = types.ModuleType("mlx_whisper.transcribe")
+    llamadas = []
+
+    def add_word_timestamps(*, segments, **kwargs):
+        llamadas.append(kwargs)
+        for s in segments:
+            s["words"] = []
+
+    modulo_transcribe.add_word_timestamps = add_word_timestamps
+    monkeypatch.setitem(sys.modules, "mlx_whisper.transcribe", modulo_transcribe)
+
+    def transcribe_por_ventanas(*args, **kwargs):
+        # Así la llama mlx-whisper: el nombre se busca en el módulo en cada ventana
+        modulo_transcribe.add_word_timestamps(segments=[{"start": 0.0, "end": 28.0, "text": " Hola.", "tokens": [1]}],
+                                              model="m")
+        modulo_transcribe.add_word_timestamps(segments=[], model="m")   # ventana sin voz
+        modulo_transcribe.add_word_timestamps(segments=[{"start": 30.0, "end": 55.0, "text": " Chao."}], model="m")
+        return {"text": "", "segments": [seg(0, 28, "Hola."), seg(30, 55, "Chao.")]}
+
+    mlx_transcribe.side_effect = transcribe_por_ventanas
+    audio = tmp_path / "audio.mp3"
+    audio.write_bytes(b"")
+    recibidos = []
+
+    transcribir_audio(audio, model_name="tiny", al_transcribir=recibidos.append)
+
+    assert recibidos == [[{"start": 0.0, "end": 28.0, "text": " Hola."}], [{"start": 30.0, "end": 55.0, "text": " Chao."}]]
+    assert llamadas == [{"model": "m"}] * 3                           # la función original se sigue llamando igual
+    assert modulo_transcribe.add_word_timestamps is add_word_timestamps  # y queda restaurada
+
+
+def test_un_fallo_al_guardar_el_avance_no_detiene_a_mlx(tmp_path, mlx_transcribe, monkeypatch):
+    import sys
+    import types
+
+    modulo_transcribe = types.ModuleType("mlx_whisper.transcribe")
+    modulo_transcribe.add_word_timestamps = lambda **kwargs: None
+    monkeypatch.setitem(sys.modules, "mlx_whisper.transcribe", modulo_transcribe)
+
+    def transcribe(*args, **kwargs):
+        modulo_transcribe.add_word_timestamps(segments=[{"start": 0.0, "end": 1.0, "text": "Hola."}])
+        return {"text": "", "segments": [seg(0, 1, "Hola.")]}
+
+    mlx_transcribe.side_effect = transcribe
+    audio = tmp_path / "audio.mp3"
+    audio.write_bytes(b"")
+
+    def roto(segmentos):
+        raise OSError("disco lleno")
+
+    assert transcribir_audio(audio, model_name="tiny", al_transcribir=roto) == [seg(0, 1, "Hola.")]
+
+
+def test_faster_whisper_entrega_cada_segmento_para_guardar_el_avance(tmp_path, faster):
+    audio = tmp_path / "audio.mp3"
+    audio.write_bytes(b"")
+    recibidos = []
+
+    transcribir_audio(audio, model_name="tiny", al_transcribir=recibidos.append)
+
+    assert recibidos == [[{"start": 0.0, "end": 1.0, "text": " Hola mundo."}],
+                         [{"start": 1.5, "end": 2.5, "text": " Chao."}]]
+
+
 def test_transcribir_sin_barra_interna_sigue_funcionando(tmp_path, mlx_transcribe, monkeypatch):
     import sys
 

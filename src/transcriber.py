@@ -145,8 +145,45 @@ def _capturar_barra_de_mlx(progreso):
         modulo.tqdm = original
 
 
+def _avisar_segmentos(al_transcribir, segmentos):
+    """Entrega segmentos recién transcritos a quien guarda el avance. Un fallo ahí nunca detiene a Whisper."""
+    try:
+        al_transcribir([{"start": float(s["start"]), "end": float(s["end"]), "text": s.get("text") or ""}
+                        for s in segmentos])
+    except Exception as e:
+        logger.debug(f"No se pudo avisar el avance ({type(e).__name__}): {e}")
+
+
+@contextmanager
+def _capturar_segmentos_de_mlx(al_transcribir):
+    """
+    mlx-whisper entrega el texto recién al final. Para poder guardar el avance, mientras transcribe se
+    envuelve su función add_word_timestamps: la llama una vez por cada ventana de 30 s, con los segmentos
+    de esa ventana ya con su texto. Igual que con la barra: si su estructura interna cambia, simplemente
+    no hay avance guardado (la transcripción sigue igual).
+    """
+    modulo = sys.modules.get("mlx_whisper.transcribe")
+    original = getattr(modulo, "add_word_timestamps", None)
+    if al_transcribir is None or not callable(original):
+        yield False
+        return
+
+    def envuelta(*args, **kwargs):
+        resultado = original(*args, **kwargs)
+        segmentos = kwargs.get("segments", args[0] if args else None)
+        if segmentos:
+            _avisar_segmentos(al_transcribir, segmentos)
+        return resultado
+
+    modulo.add_word_timestamps = envuelta
+    try:
+        yield True
+    finally:
+        modulo.add_word_timestamps = original
+
+
 def transcribir_audio(audio_path: Path, model_name: str, language: str = "es", mostrar_progreso: bool = True,
-                      progreso=None, opciones: dict = None) -> list:
+                      progreso=None, opciones: dict = None, al_transcribir=None) -> list:
     """
     Toma un archivo de audio y usa Whisper para convertirlo en texto, con el motor instalado
     (mlx-whisper en Mac con chip Apple, faster-whisper en el resto).
@@ -154,6 +191,8 @@ def transcribir_audio(audio_path: Path, model_name: str, language: str = "es", m
     Con mostrar_progreso=False se oculta la barra propia del motor (la CLI muestra la suya).
     progreso(segundos_transcritos, segundos_totales, "audio") se llama a medida que avanza.
     opciones son ajustes extra de Whisper que entienden los dos motores (por ejemplo initial_prompt).
+    al_transcribir(segmentos) recibe los segmentos a medida que salen ([{"start", "end", "text"}]), para
+    guardar el avance (src/avance.py). Son un borrador: la lista completa y definitiva es la que se retorna.
     """
     # 1. Filtro de Entrada (El Guardia)
     if not audio_path.exists():
@@ -169,9 +208,10 @@ def transcribir_audio(audio_path: Path, model_name: str, language: str = "es", m
     # aparecen los errores de descarga o de un modelo inexistente.
     try:
         if motor() == MOTOR_MLX:
-            result = _transcribir_con_mlx(audio_path, repo, language, mostrar_progreso, progreso, ajustes)
+            result = _transcribir_con_mlx(audio_path, repo, language, mostrar_progreso, progreso, ajustes,
+                                          al_transcribir)
         else:
-            result = _transcribir_con_faster_whisper(audio_path, repo, language, progreso, ajustes)
+            result = _transcribir_con_faster_whisper(audio_path, repo, language, progreso, ajustes, al_transcribir)
     except Exception as e:
         logger.error(f"El motor falló durante la transcripción con '{repo}': {e}")
         raise
@@ -186,8 +226,8 @@ def transcribir_audio(audio_path: Path, model_name: str, language: str = "es", m
 
 
 def _transcribir_con_mlx(audio_path: Path, repo: str, language: str, mostrar_progreso: bool, progreso,
-                         ajustes: dict) -> dict:
-    with _capturar_barra_de_mlx(progreso) as capturada:
+                         ajustes: dict, al_transcribir=None) -> dict:
+    with _capturar_barra_de_mlx(progreso) as capturada, _capturar_segmentos_de_mlx(al_transcribir):
         return mlx_whisper.transcribe(
             str(audio_path),
             path_or_hf_repo=repo,
@@ -199,7 +239,8 @@ def _transcribir_con_mlx(audio_path: Path, repo: str, language: str, mostrar_pro
         )
 
 
-def _transcribir_con_faster_whisper(audio_path: Path, repo: str, language: str, progreso, ajustes: dict) -> dict:
+def _transcribir_con_faster_whisper(audio_path: Path, repo: str, language: str, progreso, ajustes: dict,
+                                    al_transcribir=None) -> dict:
     """
     faster-whisper entrega los segmentos de a uno (un generador): el avance es hasta dónde llegó.
     Devuelve lo mismo que mlx-whisper: {"text", "segments": [{"start", "end", "text", "words"}]}.
@@ -224,6 +265,8 @@ def _transcribir_con_faster_whisper(audio_path: Path, repo: str, language: str, 
                 for p in trozo.words
             ]
         segmentos.append(segmento)
+        if al_transcribir is not None:
+            _avisar_segmentos(al_transcribir, [segmento])
         if progreso is not None:
             progreso(min(trozo.end, total) if total else trozo.end, total, "audio")
     if progreso is not None and total:

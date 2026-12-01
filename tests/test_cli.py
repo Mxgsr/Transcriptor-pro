@@ -430,6 +430,25 @@ def test_error_muestra_recuadro_y_sale_con_1(monkeypatch):
     assert "-v" not in resultado.output
 
 
+@pytest.mark.parametrize("error, codigo", [(RuntimeError("se acabó la memoria"), 1), (KeyboardInterrupt(), 130)])
+def test_si_se_corta_a_medias_dice_donde_quedo_el_avance(monkeypatch, tmp_path, error, codigo):
+    procesador.anotar_avance(error, tmp_path / "reunion.parcial.txt")
+    monkeypatch.setattr(procesador, "procesar_entrada", MagicMock(side_effect=error))
+
+    resultado = runner.invoke(app, ["transcribir", "reunion.mp3"])
+
+    assert resultado.exit_code == codigo
+    salida = " ".join(resultado.output.split())
+    assert "Lo que se alcanzó a transcribir quedó guardado en" in salida
+    assert "reunion.parcial.txt" in salida.replace(" ", "")
+
+
+def test_sin_avance_guardado_no_se_menciona(monkeypatch):
+    monkeypatch.setattr(procesador, "procesar_entrada", MagicMock(side_effect=RuntimeError("x")))
+    resultado = runner.invoke(app, ["transcribir", "reunion.mp3"])
+    assert "alcanzó a transcribir" not in resultado.output
+
+
 def test_sin_internet_y_modelo_no_descargado_lo_explica(monkeypatch):
     class LocalEntryNotFoundError(FileNotFoundError):
         pass

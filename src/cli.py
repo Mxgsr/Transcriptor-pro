@@ -215,11 +215,13 @@ def ejecutar_transcripcion(entrada: str, modelo: str, hablantes: bool = False, n
                 # puede perder porque falle la preparación de hablantes: se guarda sin ellos
                 continuar_sin_hablantes=not con_persona,
             )
-    except KeyboardInterrupt:
+    except KeyboardInterrupt as e:
         consola_err.print("\n[yellow]Cancelado.[/]")
+        _avisar_avance_guardado(e)
         raise typer.Exit(130) from None
     except Exception as e:
         _mostrar_error(e, detalle)
+        _avisar_avance_guardado(e)
         raise typer.Exit(1) from None
 
     if al_terminar_trabajo:
@@ -935,6 +937,18 @@ def _configurar_logs(detalle: bool):
         handlers=[handler],
         force=True,
     )
+
+
+def _avisar_avance_guardado(e: BaseException):
+    """Si la transcripción se cortó a medias, dice dónde quedó lo que se alcanzó a transcribir."""
+    try:
+        from src import procesador
+        ruta = procesador.avance_guardado(e)
+        if ruta:
+            consola_err.print(Text(f"Lo que se alcanzó a transcribir quedó guardado en {errores.ruta_corta(ruta)}",
+                                   style="yellow"))
+    except Exception:  # un aviso de más no puede tapar el error que ya se mostró
+        pass
 
 
 def _mostrar_error(e: Exception, detalle: bool):

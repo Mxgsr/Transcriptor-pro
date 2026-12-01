@@ -1,7 +1,7 @@
 # Ubicación: tests/test_procesador.py
 import json
 import pytest
-from unittest.mock import MagicMock
+from unittest.mock import ANY, MagicMock
 
 from src import procesador
 
@@ -23,7 +23,8 @@ def test_procesar_archivo_local_genera_solo_txt(tmp_path, monkeypatch):
     resultado = procesador.procesar_entrada(str(audio), "tiny")
 
     descargar.assert_not_called()
-    transcribir.assert_called_once_with(audio, model_name="tiny", language="es", mostrar_progreso=True, progreso=None)
+    transcribir.assert_called_once_with(audio, model_name="tiny", language="es", mostrar_progreso=True,
+                                        progreso=None, al_transcribir=ANY)
     assert resultado.txt_path == tmp_path / "clase.blocks.txt"
     assert resultado.json_path is None
     assert resultado.duracion == 4.0
@@ -72,6 +73,7 @@ def test_procesar_avisa_cada_paso_y_silencia_motores(tmp_path, monkeypatch):
     assert descargar.call_args.kwargs == {"silencioso": True, "progreso": progresar, "carpeta": None}
     assert transcribir.call_args.kwargs == {
         "model_name": "tiny", "language": "en", "mostrar_progreso": False, "progreso": progresar,
+        "al_transcribir": ANY,
     }
 
 
@@ -399,5 +401,93 @@ def test_si_falla_preparar_hablantes_por_defecto_falla_rapido(tmp_path, monkeypa
 
     with pytest.raises(RuntimeError):
         procesador.procesar_entrada(str(audio), "tiny", diarizar=True)
+
+    transcribir.assert_not_called()
+
+
+# --- Avance guardado mientras transcribe (src/avance.py) ---------------------------
+
+def _transcribe_y(final, entregados, monkeypatch):
+    """Un transcribir_audio falso que entrega segmentos al avance y luego retorna o lanza `final`."""
+    def transcribir(audio, al_transcribir=None, **kwargs):
+        al_transcribir(entregados)
+        if isinstance(final, BaseException):
+            raise final
+        return final
+
+    monkeypatch.setattr(procesador, "transcribir_audio", transcribir)
+
+
+LARGOS = [
+    {"start": 0.0, "end": 40.0, "text": "Primera parte de la reunión."},
+    {"start": 40.0, "end": 95.0, "text": "Segunda parte."},
+]
+
+
+@pytest.mark.parametrize("error", [RuntimeError("se acabó la memoria"), KeyboardInterrupt()])
+def test_si_la_transcripcion_se_corta_queda_el_avance(tmp_path, monkeypatch, error):
+    audio = tmp_path / "reunion.m4a"
+    audio.write_bytes(b"")
+    _transcribe_y(error, LARGOS, monkeypatch)
+
+    with pytest.raises(type(error)) as capturado:
+        procesador.procesar_entrada(str(audio), "tiny")
+
+    parcial = tmp_path / "reunion.parcial.txt"
+    assert procesador.avance_guardado(capturado.value) == parcial
+    texto = parcial.read_text(encoding="utf-8")
+    assert texto.startswith("(Transcripción sin terminar: llega hasta 00:01:35.")
+    assert "[00:00:00] Primera parte de la reunión. Segunda parte." in texto
+    assert not (tmp_path / "reunion.blocks.txt").exists()
+
+
+def test_un_corte_en_los_primeros_segundos_no_deja_archivos(tmp_path, monkeypatch):
+    audio = tmp_path / "reunion.m4a"
+    audio.write_bytes(b"")
+    _transcribe_y(RuntimeError("x"), SEGMENTOS, monkeypatch)   # solo 4 s de audio
+
+    with pytest.raises(RuntimeError) as capturado:
+        procesador.procesar_entrada(str(audio), "tiny")
+
+    assert procesador.avance_guardado(capturado.value) is None
+    assert [p.name for p in tmp_path.iterdir()] == ["reunion.m4a"]
+
+
+def test_al_terminar_bien_el_avance_se_borra(tmp_path, monkeypatch):
+    audio = tmp_path / "reunion.m4a"
+    audio.write_bytes(b"")
+    viejo = tmp_path / "reunion.parcial.txt"
+    viejo.write_text("avance de un intento anterior", encoding="utf-8")
+    _transcribe_y(LARGOS, LARGOS, monkeypatch)
+
+    resultado = procesador.procesar_entrada(str(audio), "tiny")
+
+    assert resultado.txt_path.exists()
+    assert not viejo.exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["reunion.blocks.txt", "reunion.m4a"]
+
+
+def test_el_avance_va_a_la_carpeta_de_salida_y_con_el_titulo(tmp_path, monkeypatch):
+    audio = tmp_path / "reunion.m4a"
+    audio.write_bytes(b"")
+    _transcribe_y(RuntimeError("x"), LARGOS, monkeypatch)
+
+    with pytest.raises(RuntimeError) as capturado:
+        procesador.procesar_entrada(str(audio), "tiny", salida=tmp_path / "textos", titulo="Comité",
+                                    fecha="2026-12-01")
+
+    assert procesador.avance_guardado(capturado.value) == tmp_path / "textos" / "2026-12-01 Comité.parcial.txt"
+
+
+def test_una_carpeta_de_salida_imposible_falla_antes_de_transcribir(tmp_path, monkeypatch):
+    audio = tmp_path / "reunion.m4a"
+    audio.write_bytes(b"")
+    estorbo = tmp_path / "no-es-carpeta"
+    estorbo.write_text("x", encoding="utf-8")
+    transcribir = MagicMock(return_value=SEGMENTOS)
+    monkeypatch.setattr(procesador, "transcribir_audio", transcribir)
+
+    with pytest.raises(OSError):
+        procesador.procesar_entrada(str(audio), "tiny", salida=estorbo / "dentro")
 
     transcribir.assert_not_called()

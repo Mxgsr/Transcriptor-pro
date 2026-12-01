@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from src import config, errores
+from src.avance import GuardadoParcial, ruta_parcial
 from src.config import DIARIZATION_MODEL, DIARIZATION_DEVICE
 from src.diarizer import cargar_pipeline, diarizar_audio, asignar_hablantes, aplicar_nombres, traducir_huellas
 from src.downloader import descargar_audio
@@ -50,6 +51,22 @@ def _encabezado(titulo, fecha, duracion, parrafos) -> str:
     if titulo is None:
         return ""
     return encabezado_de_transcripcion(titulo, fecha, duracion, parrafos)
+
+
+def anotar_avance(error: BaseException, ruta: Optional[Path]):
+    """Deja en el error la ruta del avance guardado (si quedó alguno), para avance_guardado()."""
+    if ruta is None:
+        return
+    try:
+        error.avance_guardado = Path(ruta)
+    except Exception:  # un error que no admite atributos: se pierde el aviso, no el archivo
+        pass
+
+
+def avance_guardado(error: BaseException) -> Optional[Path]:
+    """La ruta del <nombre>.parcial.txt que quedó al fallar o cancelar una transcripción, o None."""
+    ruta = getattr(error, "avance_guardado", None)
+    return ruta if isinstance(ruta, Path) else None
 
 
 def _ruta_libre(carpeta: Path, base: str) -> Path:
@@ -125,18 +142,8 @@ def procesar_entrada(entrada: str, modelo: str, diarizar: bool = False, nombres:
         # Convierte el texto de la ruta en un objeto Path de Python
         audio_path = Path(entrada).expanduser()
 
-    # PASO 2: Procesar el audio con Whisper
-    logger.info(f"Iniciando transcripción con el modelo: {modelo}")
-    al_avanzar("Transcribiendo")
-    # Esto cargará el modelo en memoria y devolverá la lista de diccionarios.
-    segmentos = transcribir_audio(audio_path, model_name=modelo, language=idioma,
-                                  mostrar_progreso=not silenciar_motores, progreso=al_progresar)
-    duracion = max((s["end"] for s in segmentos), default=0.0)
-    # Quita las frases que Whisper repitió en bucle ("Gracias. Gracias. Gracias...")
-    segmentos = limpiar_segmentos(segmentos)
-
-    # PASO 3: Escribir la transcripción en el disco duro antes de diarizar,
-    # para no perderla si la diarización falla o se interrumpe.
+    # Dónde quedará la transcripción. Se decide (y se crea la carpeta) antes de transcribir: si la carpeta
+    # no se puede usar, mejor saberlo ahora que después de una hora de trabajo; y el avance se guarda ahí.
     # Por defecto junto al audio; con salida, en esa carpeta. (.mp3 -> .blocks.txt)
     carpeta = Path(salida).expanduser() if salida else audio_path.parent
     carpeta.mkdir(parents=True, exist_ok=True)
@@ -144,6 +151,28 @@ def procesar_entrada(entrada: str, modelo: str, diarizar: bool = False, nombres:
         txt_path = carpeta / f"{audio_path.stem}.blocks.txt"
     else:
         txt_path = _ruta_libre(carpeta, f"{fecha.isoformat()} {nombre_de_archivo_seguro(titulo)}")
+
+    # PASO 2: Procesar el audio con Whisper
+    logger.info(f"Iniciando transcripción con el modelo: {modelo}")
+    al_avanzar("Transcribiendo")
+    # Mientras transcribe, lo que va saliendo se guarda cada minuto en <nombre>.parcial.txt (src/avance.py)
+    parcial = GuardadoParcial(ruta_parcial(txt_path))
+    try:
+        # Esto cargará el modelo en memoria y devolverá la lista de diccionarios.
+        segmentos = transcribir_audio(audio_path, model_name=modelo, language=idioma,
+                                      mostrar_progreso=not silenciar_motores, progreso=al_progresar,
+                                      al_transcribir=parcial.recibir)
+    except BaseException as e:
+        # Falló o se canceló (Ctrl+C incluido): lo transcrito hasta aquí queda en el archivo de avance.
+        # La ruta viaja en el propio error para que la CLI pueda decir dónde quedó.
+        anotar_avance(e, parcial.dejar_lo_que_hay())
+        raise
+    duracion = max((s["end"] for s in segmentos), default=0.0)
+    # Quita las frases que Whisper repitió en bucle ("Gracias. Gracias. Gracias...")
+    segmentos = limpiar_segmentos(segmentos)
+
+    # PASO 3: Escribir la transcripción en el disco duro antes de diarizar,
+    # para no perderla si la diarización falla o se interrumpe.
     json_path = None
     error_hablantes = error_preparacion
     huellas = {}
@@ -152,6 +181,8 @@ def procesar_entrada(entrada: str, modelo: str, diarizar: bool = False, nombres:
     # Esta función procesa la lista cruda y la divide según las pausas y puntos.
     parrafos = limpiar_parrafos(agrupar_segmentos_en_parrafos(segmentos))
     guardar_txt_con_timestamps(parrafos, txt_path, _encabezado(titulo, fecha, duracion, parrafos))
+    # La transcripción completa ya está en el disco: el archivo de avance sobra
+    parcial.borrar()
 
     # PASO 4 (opcional): identificar hablantes y re-escribir el TXT con sus nombres
     if pipeline is not None:
