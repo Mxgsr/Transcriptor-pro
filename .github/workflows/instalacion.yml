@@ -1,0 +1,140 @@
+# Ubicación: .github/workflows/instalacion.yml
+# Prueba de verdad, en un Windows y un Linux de GitHub: instala el programa como lo hace el instalador
+# (uv tool install desde un zip, con el componente de hablantes) y transcribe un audio corto con el
+# modelo más chico. Las pruebas de tests.yml simulan los motores; esto es lo único que corre el
+# programa completo en Windows (nadie del equipo de desarrollo tiene uno a mano).
+# No bloquea nada: si falla se ve en la pestaña Actions.
+name: Instalación real
+
+on:
+  push:
+    branches: [main, v2, "claude/**"]
+  workflow_dispatch:
+
+jobs:
+  instalar-y-transcribir:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      # Carpeta de datos aparte y sin telemetría de Hugging Face en la prueba
+      TRANSCRIPTOR_HOME: ${{ runner.temp }}/transcriptor-home
+      HF_HUB_DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Instalar desde un zip, como el instalador
+        shell: bash
+        run: |
+          git archive --format=zip --prefix=Transcriptor-pro/ -o "$RUNNER_TEMP/transcriptor.zip" HEAD
+          URI=$(python -c "import pathlib, sys; print(pathlib.Path(sys.argv[1]).resolve().as_uri())" "$RUNNER_TEMP/transcriptor.zip")
+          uv tool install --python 3.11 "transcriptor-pro[diarizacion] @ $URI"
+          uv tool dir --bin >> "$GITHUB_PATH"
+
+      - name: La ayuda con la salida guardada en un archivo (Windows, cmd)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          transcriptor --help > ayuda.txt || exit /b 1
+          type ayuda.txt
+
+      - name: La ayuda con la salida guardada en un archivo (Linux)
+        if: runner.os != 'Windows'
+        run: |
+          transcriptor --help > ayuda.txt
+          cat ayuda.txt
+
+      - name: Crear un audio de prueba con voz (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $voz = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $voz.SetOutputToWaveFile("$PWD\prueba.wav")
+          $voz.Speak("Good morning everyone. This is a short test of the transcription program. Thank you for listening.")
+          $voz.Dispose()
+          Get-Item prueba.wav | Format-List Name, Length
+
+      - name: Crear un audio de prueba con voz (Linux)
+        if: runner.os != 'Windows'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng
+          espeak-ng -w prueba.wav "Good morning everyone. This is a short test of the transcription program. Thank you for listening."
+          ls -l prueba.wav
+
+      - name: Transcribir de punta a punta (Windows, cmd, salida a un archivo)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          transcriptor transcribir prueba.wav -m tiny -i en --sin-preguntas > salida.txt 2>&1
+          set CODIGO=%ERRORLEVEL%
+          type salida.txt
+          if not "%CODIGO%"=="0" exit /b %CODIGO%
+          type prueba.blocks.txt
+
+      - name: Transcribir de punta a punta (Linux)
+        if: runner.os != 'Windows'
+        run: |
+          transcriptor transcribir prueba.wav -m tiny -i en --sin-preguntas > salida.txt 2>&1 || { cat salida.txt; exit 1; }
+          cat salida.txt
+          cat prueba.blocks.txt
+
+      - name: Revisar la transcripción
+        shell: bash
+        run: |
+          python - <<'PY'
+          import pathlib, re
+          texto = pathlib.Path("prueba.blocks.txt").read_text(encoding="utf-8")
+          assert re.match(r"\[00:00:0\d\] \S", texto), f"formato inesperado: {texto!r}"
+          assert re.search(r"test|program|morning|thank", texto, re.I), f"no reconoció nada del audio: {texto!r}"
+          assert not pathlib.Path("prueba.parcial.txt").exists(), "quedó el archivo de avance"
+          print("OK:", texto)
+          PY
+
+      - name: Con hablantes pero sin clave no se pierde la transcripción (lo que hace el Grabador)
+        shell: bash
+        run: |
+          transcriptor transcribir prueba.wav -m tiny -i en -d --sin-preguntas -o con-hablantes
+          test -s con-hablantes/prueba.blocks.txt
+
+      - name: Los dos motores juntos en un mismo proceso (torch de pyannote + faster-whisper)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then PY="$(uv tool dir)/transcriptor-pro/Scripts/python.exe"; else PY="$(uv tool dir)/transcriptor-pro/bin/python"; fi
+          "$PY" - <<'PY'
+          import torch
+          import pyannote.audio  # noqa: F401  (lo que carga identificar hablantes)
+          from pathlib import Path
+          from src.transcriber import motor, transcribir_audio
+          segmentos = transcribir_audio(Path("prueba.wav"), "tiny", language="en", mostrar_progreso=False)
+          print("motor:", motor(), "| torch:", torch.__version__, "| segmentos:", len(segmentos))
+          assert segmentos and segmentos[0]["text"].strip()
+          PY
+
+      - name: El clic derecho transcribe en fila (candado, aviso al terminar)
+        shell: bash
+        timeout-minutes: 10
+        env:
+          DEFAULT_MODEL: tiny   # en-fila usa el modelo de Configuración; el de fábrica pesa 1,5 GB
+        run: |
+          mkdir fila && cp prueba.wav "fila/otra prueba.wav"
+          transcriptor en-fila "fila/otra prueba.wav" < /dev/null
+          ls -l fila
+          python -c "import glob, sys; hechas = glob.glob('fila/*.blocks.txt'); print(hechas); sys.exit(0 if hechas else 1)"
+
+      - name: Actualizar solo el componente de descargas
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then PY="$(uv tool dir)/transcriptor-pro/Scripts/python.exe"; else PY="$(uv tool dir)/transcriptor-pro/bin/python"; fi
+          "$PY" - <<'PY'
+          from src import actualizar
+          print("instalación:", actualizar.como_se_instalo(), "| uv:", actualizar.buscar_uv(), "| yt-dlp:", actualizar.version_descargas())
+          assert actualizar.como_se_instalo() == "uv_tool"
+          resultado = actualizar.actualizar_descargas()
+          print("resultado:", resultado)
+          assert resultado in ("listo", "al_dia")
+          PY
