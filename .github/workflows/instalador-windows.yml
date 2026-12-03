@@ -1,0 +1,149 @@
+# Ubicación: .github/workflows/instalador-windows.yml
+# Ensayo de una instalación nueva en un Windows de GitHub, tal como la haría una persona: pega la
+# línea del README en PowerShell (instala uv y la V1 desde main), transcribe, y después pasa a la
+# beta con el comando de las notas de versión. instalacion.yml prueba el programa; esto prueba el
+# instalador mismo (instalar.ps1), que nadie del equipo de desarrollo puede correr en un Windows.
+# Solo corre a pedido o en ramas de trabajo: tarda y baja modelos grandes.
+name: Instalador en Windows
+
+on:
+  push:
+    branches: ["claude/**"]
+  workflow_dispatch:
+
+jobs:
+  instalar-como-una-persona:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+    steps:
+      - name: Qué hay antes de instalar
+        shell: cmd
+        run: |
+          ver
+          where uv
+          where transcriptor
+          where ffmpeg
+          exit /b 0
+
+      - name: Pegar la línea del README en PowerShell (instala la V1)
+        shell: cmd
+        run: |
+          rem El Enter de "echo." responde la pregunta del token (se salta)
+          echo.| powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/Mxgsr/Transcriptor-pro/main/instalar.ps1 | iex"
+          echo Codigo del instalador: %ERRORLEVEL%
+          exit /b 0
+
+      - name: El comando queda disponible para las ventanas nuevas
+        shell: powershell
+        run: |
+          $ruta = [Environment]::GetEnvironmentVariable("Path", "User")
+          Write-Host "Path del usuario: $ruta"
+          $bin = Join-Path $HOME ".local\bin"
+          Get-ChildItem $bin | Format-Table Name, Length
+          if (-not (Test-Path (Join-Path $bin "transcriptor.exe"))) { throw "no se instaló transcriptor.exe" }
+          if ($ruta -notlike "*\.local\bin*") { throw "la carpeta del comando no quedó en el Path del usuario" }
+          # Los pasos de GitHub no leen el Path del usuario: se agrega a mano para los que siguen
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+
+      - name: Crear un audio de prueba con voz
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $voz = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $voz.SetOutputToWaveFile("$PWD\prueba.wav")
+          $voz.Speak("Good morning everyone. This is a short test of the transcription program. Thank you for listening.")
+          $voz.Dispose()
+          Get-Item prueba.wav | Format-List Name, Length
+
+      - name: V1 - versión instalada y ayuda
+        shell: cmd
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          uv tool list
+          transcriptor --help
+
+      - name: V1 - transcribir con el modelo más chico
+        shell: cmd
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          transcriptor transcribir prueba.wav -m tiny -i en --sin-preguntas -o v1-tiny
+          if errorlevel 1 exit /b 1
+          type v1-tiny\prueba.blocks.txt
+
+      - name: V1 - transcribir con el modelo de fábrica
+        shell: cmd
+        timeout-minutes: 25
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          transcriptor transcribir prueba.wav -i en --sin-preguntas -o v1-fabrica
+          if errorlevel 1 exit /b 1
+          type v1-fabrica\prueba.blocks.txt
+
+      - name: V1 - con hablantes pero sin clave
+        shell: cmd
+        continue-on-error: true
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          transcriptor transcribir prueba.wav -m tiny -i en -d --sin-preguntas -o v1-hablantes
+          echo Codigo: %ERRORLEVEL%
+          type v1-hablantes\prueba.blocks.txt
+
+      - name: V1 - con la salida guardada en un archivo, sin ayuda de codificación (informativo)
+        shell: cmd
+        continue-on-error: true
+        run: |
+          transcriptor transcribir prueba.wav -m tiny -i en --sin-preguntas -o v1-redirigida > salida-v1.txt 2>&1
+          echo Codigo: %ERRORLEVEL%
+          type salida-v1.txt
+
+      - name: Pasar a la beta con el comando de las notas
+        shell: powershell
+        run: |
+          uv tool install --force --reinstall-package transcriptor-pro --python 3.11 "transcriptor-pro[diarizacion] @ https://github.com/Mxgsr/Transcriptor-pro/archive/refs/heads/v2.zip"
+          if ($LASTEXITCODE -ne 0) { throw "no se pudo pasar a la beta" }
+          uv tool list
+
+      - name: Beta - ayuda y transcribir con el modelo más chico (salida a un archivo)
+        shell: cmd
+        run: |
+          transcriptor --help > ayuda.txt || exit /b 1
+          type ayuda.txt
+          transcriptor transcribir prueba.wav -m tiny -i en --sin-preguntas -o beta-tiny > salida-beta.txt 2>&1
+          set CODIGO=%ERRORLEVEL%
+          type salida-beta.txt
+          if not "%CODIGO%"=="0" exit /b %CODIGO%
+          type beta-tiny\prueba.blocks.txt
+
+      - name: Beta - transcribir con el modelo de fábrica
+        shell: cmd
+        timeout-minutes: 25
+        run: |
+          transcriptor transcribir prueba.wav -i en --sin-preguntas -o beta-fabrica
+          if errorlevel 1 exit /b 1
+          type beta-fabrica\prueba.blocks.txt
+
+      - name: Beta - con hablantes pero sin clave
+        shell: cmd
+        run: |
+          transcriptor transcribir prueba.wav -m tiny -i en -d --sin-preguntas -o beta-hablantes
+          echo Codigo: %ERRORLEVEL%
+          type beta-hablantes\prueba.blocks.txt
+
+      - name: Revisar las transcripciones
+        shell: powershell
+        run: |
+          $fallas = 0
+          foreach ($carpeta in "v1-tiny", "v1-fabrica", "beta-tiny", "beta-fabrica", "beta-hablantes") {
+            $archivo = Join-Path $carpeta "prueba.blocks.txt"
+            if (-not (Test-Path $archivo)) { Write-Host "FALTA $archivo"; $fallas++; continue }
+            $texto = Get-Content $archivo -Raw -Encoding UTF8
+            if ($texto -match "test|program|morning|thank") { Write-Host "OK $carpeta : $texto" }
+            else { Write-Host "MAL $carpeta : $texto"; $fallas++ }
+          }
+          if ($fallas -gt 0) { throw "$fallas transcripciones no salieron bien" }
