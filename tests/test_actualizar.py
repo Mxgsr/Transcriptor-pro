@@ -307,12 +307,17 @@ def _zip(version="2.0.0b2", raiz=f"Transcriptor-pro-{_SHA}", con_pyproject=True,
     """Un zip como el que da GitHub: todo dentro de una carpeta raíz."""
     memoria = io.BytesIO()
     with zipfile.ZipFile(memoria, "w") as zip_:
-        zip_.writestr(f"{raiz}/", "")
-        zip_.writestr(f"{raiz}/src/__init__.py", "")
+        def agregar(nombre, contenido):
+            # Fecha fija: el zip guarda la hora de cada archivo (de a 2 segundos), y los tests que
+            # comparan dos zips byte a byte fallaban cuando el reloj cambiaba justo entre uno y otro
+            zip_.writestr(zipfile.ZipInfo(nombre, date_time=(2026, 1, 1, 0, 0, 0)), contenido)
+
+        agregar(f"{raiz}/", "")
+        agregar(f"{raiz}/src/__init__.py", "")
         if con_pyproject:
-            zip_.writestr(f"{raiz}/pyproject.toml", _pyproject(version))
+            agregar(f"{raiz}/pyproject.toml", _pyproject(version))
         for nombre in extras:
-            zip_.writestr(nombre, "x")
+            agregar(nombre, "x")
     return memoria.getvalue()
 
 
